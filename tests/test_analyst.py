@@ -966,14 +966,15 @@ class TestUsedInternally(AnalystBase):
 
 class TestConflicts(AnalystBase):
     def test_probe_and_false_positive_on_one_path_is_neither_blocked_nor_alerted_as_attack(self):
+        # 0.5.58: not a /service/soap path (the Zimbra set's exclusion makes those known normal: skipped before)
         self.adopt()
-        self.probes('/service/soap/savedraftrequest', 4, status=200)
+        self.probes('/drafts/savedraft', 4, status=200)
         fp = TestFalsePositivesAndAlerts.fpev.__get__(self)
         for ip in ('203.0.113.40', '203.0.113.41', '203.0.113.42'):
-            fp(path='/service/soap/SaveDraftRequest', ip=ip, host='mail.example.com')
+            fp(path='/drafts/SaveDraft', ip=ip, host='mail.example.com')
         self.answer_all = TestFalsePositivesAndAlerts.answer_all.__get__(self)
         self.answer_all(probe=lambda c: {'id': c['id'], 'verdict': 'attack_probe', 'confidence': 0.9, 'reason': 'x',
-                                         'regex': '^/service/soap/savedraftrequest$', 'label': 'soap'},
+                                         'regex': '^/drafts/savedraft$', 'label': 'soap'},
                         fp=lambda c: {'id': c['id'], 'verdict': 'false_positive', 'confidence': 0.85, 'reason': 'mail drafts'})
         self.run_analyst()
         kinds = [r['kind'] for r in self.app.db.q('SELECT kind FROM alerts')]

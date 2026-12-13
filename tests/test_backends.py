@@ -70,7 +70,14 @@ class TestBackends(unittest.TestCase):
         self.assertEqual(backends.read_headers({'server': 'nginx/1.22.1', 'x-powered-by': 'PHP/8.2.29'}),
                          [('nginx', '1.22.1'), ('PHP', '8.2.29')])
         self.assertEqual(backends.read_headers({'server': 'Apache/2.4.57 (Debian)'}), [('Apache HTTP Server', '2.4.57')])
-        self.assertEqual(backends.read_headers({'server': 'nginx'}), [])                 # server_tokens off: no version
+        # 0.5.58: a server that hides its version is still listed, version unknown (the intelligence follows it)
+        self.assertEqual(backends.read_headers({'server': 'nginx'}), [('nginx', '')])     # server_tokens off
+        self.assertEqual(backends.read_headers({'server': 'Apache'}), [('Apache HTTP Server', '')])
+        self.assertEqual(backends.read_headers({'server': 'Apache (Debian)'}), [('Apache HTTP Server', '')])
+        self.assertEqual(backends.read_headers({'server': 'Microsoft-IIS'}), [('Microsoft IIS', '')])
+        self.assertEqual(backends.read_headers({'server': 'Apache-Coyote/1.1'}), [])       # Tomcat's connector
+        self.assertEqual(backends.read_headers({'server': 'Apachex'}), [])
+        self.assertEqual(backends.read_headers({'server': 'cloudflare'}), [])
         self.assertEqual(backends.read_headers({'server': 'Microsoft-IIS/10.0'}), [('Microsoft IIS', '10.0')])
         self.assertEqual(backends.read_headers({'server': 'nginx/1.2.3<script>'}), [('nginx', '1.2.3')])
         self.assertEqual(backends.read_headers({}), [])

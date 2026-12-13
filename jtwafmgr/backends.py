@@ -46,6 +46,17 @@ POWERED_BY = (
     ('PHP', re.compile(r'^PHP/(\d+\.\d+\.\d+(?:-[\w.+~]+)?)')),
 )
 VERSION_OK = re.compile(r'[\w.+~:-]{1,60}')
+# 0.5.58: a server that hides its version ("Server: Apache", "nginx", "Microsoft-IIS") is still listed, version
+# unknown, so the threat intelligence follows the product (a back-end Apache said only "Apache" and none of its
+# vulnerabilities were looked for). Apache-Coyote is Tomcat's connector, not the Apache HTTP Server.
+SERVER_NAMES = (
+    ('nginx', re.compile(r'^nginx\s*(?:\(|$)', re.I)),
+    ('Apache HTTP Server', re.compile(r'^Apache\s*(?:\(|$)')),
+    ('OpenResty', re.compile(r'^openresty\s*(?:\(|$)', re.I)),
+    ('lighttpd', re.compile(r'^lighttpd\s*(?:\(|$)', re.I)),
+    ('Microsoft IIS', re.compile(r'^Microsoft-IIS\s*$')),
+    ('LiteSpeed', re.compile(r'^LiteSpeed\s*$', re.I)),
+)
 
 
 def read_headers(headers):
@@ -58,6 +69,12 @@ def read_headers(headers):
             if m and VERSION_OK.fullmatch(m.group(1)):
                 out.append((name, m.group(1)))
                 break
+        else:
+            if header == 'server':
+                for name, rx in SERVER_NAMES:
+                    if rx.match(v):
+                        out.append((name, ''))
+                        break
     return out
 
 

@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md) · **繁體中文** · [日本語](CHANGELOG_ja.md)
 
+## 0.5.58 (2026-12-13)
+
+- 事件清單：篩選上方加上類似 Graylog 的快速時間按鈕：最近 5、15、30 分鐘，1、2、8 小時，1、2、7、14、30 天，或全部。點一下就套用，而且是相對範圍：網址記成 `range=2d`，重新整理時範圍會跟著時間移動。之後再套用其他篩選，範圍會保留；自己挑一個開始時間才會變成固定範圍。
+- WOPI 文件伺服器的防護組合，依原廠安全公告撰寫，並在真 nginx＋ModSecurity 3.0.9 與 3.0.17＋CRS 4.30 的沙箱重送 (Collabora 15、OxOffice 12、ONLYOFFICE 21 個請求，全部符合預期)：
+  - Collabora Online / CODE：從外部使用管理主控台與監控數據 (CVE-2026-130163)、從外部使用轉檔 API (那裡不需登入；CVE-2026-77276)、host_session_id 含 HTML 標記 (CVE-2026-48164)；從外部讀取 WOPI discovery (預設不勾)。
+  - OxOffice Online：同樣的管理、監控、轉檔與 discovery 規則，套在它的 /oxool/ 路徑。
+  - ONLYOFFICE Docs 與它的分支 (Nextcloud Office Document Server)：從外部使用管理、狀態與叢集頁、測試範例 (CVE-2023-46988)、DocBuilder (CVE-2026-113627、CVE-2026-110385)、含路徑的另存格式 (CVE-2026-97727)；從外部使用轉檔與指令 API (預設不勾)；儲存的誤判排除 (application/octet-stream 送到 /downloadas/ 與 /savefile/，CRS 分數會封鎖外部請求時勾選)。
+- Zimbra 防護組合：Modern 網頁用戶端再加兩條誤判排除，是在實際站台套用第一條之後發現的：從外部一直重新載入，因為用戶端設定檔 (/modern/clients/<名稱>/config.json、assets/browserconfig.xml) 被規則 930130 封鎖，SOAP 請求 (以 text/plain 送出) 被規則 920420 封鎖。CRS 分數會封鎖外部請求時勾選。
+- 軟體清單：
+  - 認得 OxOffice Online，並從 /hosting/capabilities 讀版本。Collabora Online 也回應同一個位址：現在兩者都只在產品名稱是自己時才採用版本。
+  - 重新讀得到 ONLYOFFICE Docs 的版本：新版與分支 (Nextcloud Office Document Server 9.3) 已經沒有程式原本找的「Version:」那一行。
+  - 後端主機：隱藏版本的伺服器 (「Server: Apache」、「nginx」、「Microsoft-IIS」) 也會列入，版本不明，威脅情報才會追這個產品。之前只回「Apache」的後端 Apache 會被略過，它的漏洞完全不會被搜尋。
+- 站台頁的新站台範例設定：新增 WOPI 文件伺服器類型。管理主控台、監控數據、轉檔與指令 API、DocBuilder、狀態頁與 WOPI discovery 只限內網 (在反向代理後面，伺服器把所有人都看成代理本身，自己的位址限制沒有作用)，ONLYOFFICE 測試頁一律封鎖；編輯用的 WebSocket 不緩衝、逾時拉長；請求內容上限 210 MB。專案網站的反向代理範例也一併加上。
+
 ## 0.5.57 (2026-12-10)
 
 - 威脅情報的自動防護加強，半夜沒有人核准時也能先封鎖：

@@ -44,6 +44,7 @@
   ["ownCloud Infinite Scale", "^/(?:graph/v1\\.0/me/drives|ocs/v1\\.php/cloud/user\\?format=json|web-oc/)", ["/graph/v1.0/me/drives"]],
   ["Collabora Online", "^/(?:cool/|browser/[0-9a-f]+/|loleaflet/|hosting/(?:discovery|capabilities))", ["/browser/abc/cool.html", "/hosting/discovery", "/cool/https%3A%2F%2Fa/ws"]],
   ["ONLYOFFICE Docs", "^/(?:web-apps/apps/|coauthoring/|cache/files/|[\\d.\\-]+/web-apps/apps/)", ["/web-apps/apps/api/documents/api.js"]],
+  ["OxOffice Online", "^/(?:oxool/|browser/dist/oxool\\.html)", ["/oxool/https%3A%2F%2Fa/ws", "/browser/dist/oxool.html"]],
   ["draw.io", "^/(?:js/app\\.min\\.js|drawio/|export3\\.html)", ["/js/app.min.js"]],
   ["Stirling-PDF", "^/(?:api/v1/(?:convert|general|misc|security)/[\\w-]+|merge-pdfs|compress-pdf)(?:[/?]|$)", ["/api/v1/general/merge-pdfs"]],
   ["Paperless-ngx", "^/api/(?:documents|correspondents|document_types|saved_views|ui_settings)/", ["/api/documents/?page=1"]],

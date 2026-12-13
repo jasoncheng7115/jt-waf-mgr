@@ -267,3 +267,22 @@ class TestFlow(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestDocumentServerSets0558(TestFlow):
+    """0.5.58: the WOPI document-server sets, every rule (blocks and exclusions) proposed through the real change
+    workflow for one site: the static checks (each block with an external attack test of its own) pass."""
+
+    def test_each_set_through_the_workflow(self):
+        from tests.test_hub_changes import FakeSandbox
+        self.wf.sandbox = FakeSandbox()
+        for sid, app_name, host in (('collabora', 'Collabora Online', 'cool.example.com'),
+                                    ('oxoffice', 'OxOffice Online', 'oxool.example.com'),
+                                    ('onlyoffice', 'ONLYOFFICE Docs', 'docs.example.com')):
+            software.save(self.app.db, 'alice', app_name, '', hosts=[host])
+            st = [x for x in protsets.status(self.app) if x['id'] == sid][0]
+            ids = [r['id'] for r in st['sites'][0]['rules']]
+            cid = protsets.propose(self.app, sid, host, ids, 'alice', role='admin')
+            self.wf.run_checks(cid)
+            ch = self.wf.get(cid)
+            self.assertEqual(ch['state'], 'pending_approval', (sid, json.loads(ch['checks'] or '{}').get('static')))

@@ -2,6 +2,7 @@
 parts, in a header of any answer, Roundcube's number; a 403 at 127.0.0.1 asked again at the local address; the home
 page signatures in the guess (tests/fixtures/site: app.example.com, intranet.example.com, intra.example.com on 443)."""
 import json
+import os
 import unittest
 
 from jtwafmgr import software
@@ -100,3 +101,31 @@ class TestHomepageGuess(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestVersionRequire0558(unittest.TestCase):
+    """0.5.58: Collabora and OxOffice answer the same /hosting/capabilities; NCODS's api.js has no "Version:" line."""
+
+    def probe(self, name):
+        import json as _j
+        with open(os.path.join(os.path.dirname(software.__file__), 'data', 'software-versions.json')) as f:
+            d = _j.load(f)
+        return next(e for e in d['auto'] if e.get('name') == name)
+
+    def test_capabilities_by_product_name(self):
+        cool = b'{"productName":"Collabora Online Development Edition","productVersion":"26.04.6.2"}'
+        ox = b'{"productName":"OxOffice Online Community","productVersion":"5.0.1.1"}'
+        old = b'{"productVersion":"6.4.10"}'
+        c, o = self.probe('Collabora Online'), self.probe('OxOffice Online')
+        self.assertEqual(software.extract_version(c, 200, {}, cool), '26.04.6.2')
+        self.assertIsNone(software.extract_version(c, 200, {}, ox))
+        self.assertEqual(software.extract_version(c, 200, {}, old), '6.4.10')     # no name: still Collabora's
+        self.assertEqual(software.extract_version(o, 200, {}, ox), '5.0.1.1')
+        self.assertIsNone(software.extract_version(o, 200, {}, cool))
+        self.assertIsNone(software.extract_version(o, 200, {}, old))
+
+    def test_onlyoffice_api_js(self):
+        p = self.probe('ONLYOFFICE Docs')
+        ncods = b"/** Copyright */\n    DocsAPI.DocEditor.version = function() {\n        return '9.3.8';\n    };\n"
+        self.assertEqual(software.extract_version(p, 200, {}, ncods), '9.3.8')
+        self.assertEqual(software.extract_version(p, 200, {}, b'/*\n * Version: 8.2.1 (build:21)\n */'), '8.2.1')

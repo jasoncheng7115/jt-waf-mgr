@@ -26,6 +26,7 @@ EXAMPLES = [
     ('ex-synology', dict(CERT, preset='synology', host='nas.example.com', port=5001,
                          backend='https://192.0.2.18:5001', photos_ios=True)),
     ('ex-qnap', dict(CERT, preset='qnap', host='qnap.example.com', port=443, backend='https://192.0.2.19:443')),
+    ('ex-docserver', dict(CERT, preset='docserver', host='office.example.com', backend='http://192.0.2.22:80')),
 ]
 
 

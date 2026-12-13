@@ -1,5 +1,5 @@
 {
- "_comment": "Where the version of an application behind the sites can be read (software.py detect_versions). auto: one request to the site through this host's own nginx (127.0.0.1 at the site's TLS port, 443 or its own; the site's name for TLS and Host); the version from a JSON field (json: dotted path, digits index a list), a header (header) or the body (regex, group 1; regex_format: several groups, e.g. \"{0}.{1}-{2}\"). json_parts: a version in parts (each a dotted path), joined with dots. any_status: read whatever the status (a header every answer carries). convert \"roundcube\": 10605 -> 1.6.5. A 403 from 127.0.0.1 (a site open to the local network only) is asked again at this host's local address. token_setting: a write-only setting holding the application's API token, sent in token_header (no token: not asked). verified: checked against a running installation; the others follow the project's documentation. manual: no public version: the command on the application's host (how), with an interface note (note: i18n key swv.note.<note>). Names are those of software-signatures.json.",
+ "_comment": "Where the version of an application behind the sites can be read (software.py detect_versions). auto: one request to the site through this host's own nginx (127.0.0.1 at the site's TLS port, 443 or its own; the site's name for TLS and Host); the version from a JSON field (json: dotted path, digits index a list), a header (header) or the body (regex, group 1; regex_format: several groups, e.g. \"{0}.{1}-{2}\"). json_parts: a version in parts (each a dotted path), joined with dots. any_status: read whatever the status (a header every answer carries). convert \"roundcube\": 10605 -> 1.6.5. require: {dotted path: regex} the JSON answer must also match (one endpoint, several products: Collabora and OxOffice both answer /hosting/capabilities). A 403 from 127.0.0.1 (a site open to the local network only) is asked again at this host's local address. token_setting: a write-only setting holding the application's API token, sent in token_header (no token: not asked). verified: checked against a running installation; the others follow the project's documentation. manual: no public version: the command on the application's host (how), with an interface note (note: i18n key swv.note.<note>). Names are those of software-signatures.json.",
  "auto": [
   {
    "name": "Nextcloud",
@@ -110,7 +110,15 @@
    "name": "Collabora Online",
    "path": "/hosting/capabilities",
    "json": "productVersion",
-   "verified": false
+   "require": {"productName": "^(?!.*OxOffice)"},
+   "verified": true
+  },
+  {
+   "name": "OxOffice Online",
+   "path": "/hosting/capabilities",
+   "json": "productVersion",
+   "require": {"productName": "(?i)OxOffice"},
+   "verified": true
   },
   {
    "name": "LibreNMS / Observium",
@@ -309,8 +317,8 @@
   {
    "name": "ONLYOFFICE Docs",
    "path": "/web-apps/apps/api/documents/api.js",
-   "regex": "Version: ([0-9]+(?:\\.[0-9]+)*)",
-   "verified": false
+   "regex": "(?:Version: |DocsAPI\\.DocEditor\\.version = function\\(\\) \\{\\s*return ')([0-9]+(?:\\.[0-9]+)*)",
+   "verified": true
   },
   {
    "name": "Element Web",

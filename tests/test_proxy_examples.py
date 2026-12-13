@@ -25,7 +25,7 @@ class TestProxyExamples(unittest.TestCase):
 
     def test_every_example_and_synthetic_values(self):
         ex = self.m.examples()
-        self.assertEqual([e[0] for e in ex], ['ex-generic', 'ex-websocket', 'ex-synology', 'ex-qnap'])
+        self.assertEqual([e[0] for e in ex], ['ex-generic', 'ex-websocket', 'ex-synology', 'ex-qnap', 'ex-docserver'])
         for eid, path, text in ex:
             self.assertIn('id="%s"' % eid, self.page)
             self.assertTrue(path.startswith('/etc/nginx/sites-available/') and path.endswith('.example.com.conf'), path)

@@ -2986,6 +2986,73 @@
      ],
      "refs": [],
      "cves": []
+    },
+    {
+     "id": "modern-client-config",
+     "kind": "exclusion",
+     "default": "crs_blocks",
+     "needs": [],
+     "spec": {
+      "path": {
+       "mode": "regex",
+       "value": "^/modern/clients/[A-Za-z0-9._-]+/(?:config\\.json|assets/browserconfig\\.xml)$"
+      },
+      "method": "GET",
+      "source": "all",
+      "action": "remove_target_by_id",
+      "rule_ids": [
+       930130
+      ],
+      "targets": [
+       "REQUEST_FILENAME"
+      ]
+     },
+     "tests": [
+      {
+       "path": "/modern/clients/default/config.json",
+       "method": "GET",
+       "expect": 200
+      },
+      {
+       "path": "/modern/clients/default/assets/browserconfig.xml",
+       "method": "GET",
+       "expect": 200
+      }
+     ],
+     "refs": [],
+     "cves": []
+    },
+    {
+     "id": "modern-soap-text-plain",
+     "kind": "exclusion",
+     "default": "crs_blocks",
+     "needs": [],
+     "spec": {
+      "path": {
+       "mode": "regex",
+       "value": "^/service/soap/[A-Za-z]+Request$"
+      },
+      "method": "POST",
+      "source": "all",
+      "content_type": "^text/plain\\s*(?:;|$)",
+      "action": "remove_rule",
+      "rule_ids": [
+       920420
+      ]
+     },
+     "tests": [
+      {
+       "path": "/service/soap/BatchRequest",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "text/plain;charset=UTF-8"
+       },
+       "body": "{\"Header\":{\"context\":{\"_jsns\":\"urn:zimbra\"}},\"Body\":{\"BatchRequest\":{\"_jsns\":\"urn:zimbra\",\"onerror\":\"continue\"}}}",
+       "expect": 200
+      }
+     ],
+     "refs": [],
+     "cves": []
     }
    ]
   },
@@ -3483,6 +3550,594 @@
      "refs": [
       "https://docs.librenms.org/API/"
      ],
+     "cves": []
+    }
+   ]
+  },
+  {
+   "id": "collabora",
+   "app": "Collabora Online",
+   "rules": [
+    {
+     "id": "admin-console",
+     "default": true,
+     "needs": [],
+     "spec": {
+      "target": "path",
+      "regex": "^/(?:(?:browser|loleaflet)/[^/]+/admin/|(?:cool|lool)/(?:adminws|getmetrics)(?:/|$))",
+      "msg": "Document server admin console or metrics from outside",
+      "reference": "https://github.com/CollaboraOnline/online/security/advisories/",
+      "source": "external"
+     },
+     "tests": [
+      {
+       "path": "/browser/0a1b2c3d/admin/admin.html",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/cool/adminws",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/cool/getMetrics",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/browser/0a1b2c3d/admin/admin.html",
+       "method": "GET",
+       "expect": 200,
+       "source": "internal"
+      },
+      {
+       "path": "/browser/0a1b2c3d/cool.html?WOPISrc=https%3A%2F%2Fwopi.example.com%2Fwopi%2Ffiles%2F1",
+       "method": "GET",
+       "expect": 200
+      }
+     ],
+     "refs": [
+      "https://github.com/CollaboraOnline/online/security/advisories/GHSA-m33r-gr95-hh9m"
+     ],
+     "cves": [
+      "CVE-2026-130163"
+     ]
+    },
+    {
+     "id": "conversion-api",
+     "default": true,
+     "needs": [],
+     "spec": {
+      "target": "path",
+      "regex": "^/(?:cool|lool)/(?:convert-to|extract-link-targets|extract-document-structure|transform-document-structure|get-thumbnail|render-search-result)(?:/|$)",
+      "msg": "Document server conversion API from outside (no sign-in there)",
+      "reference": "https://github.com/CollaboraOnline/online/security/advisories/GHSA-cf9v-hrj7-8p4v",
+      "source": "external"
+     },
+     "tests": [
+      {
+       "path": "/cool/convert-to/pdf",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "multipart/form-data; boundary=jtx"
+       },
+       "body": "--jtx\r\nContent-Disposition: form-data; name=\"data\"; filename=\"a.odt\"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n--jtx--\r\n",
+       "expect": 403
+      },
+      {
+       "path": "/lool/convert-to",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "multipart/form-data; boundary=jtx"
+       },
+       "body": "--jtx\r\nContent-Disposition: form-data; name=\"data\"; filename=\"a.odt\"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n--jtx--\r\n",
+       "expect": 403
+      },
+      {
+       "path": "/cool/get-thumbnail",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "multipart/form-data; boundary=jtx"
+       },
+       "body": "--jtx\r\nContent-Disposition: form-data; name=\"data\"; filename=\"a.odt\"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n--jtx--\r\n",
+       "expect": 403
+      },
+      {
+       "path": "/cool/https%3A%2F%2Fwopi.example.com%2Fwopi%2Ffiles%2F1/ws",
+       "method": "GET",
+       "expect": 200
+      }
+     ],
+     "refs": [
+      "https://github.com/CollaboraOnline/online/security/advisories/GHSA-cf9v-hrj7-8p4v"
+     ],
+     "cves": [
+      "CVE-2026-77276"
+     ]
+    },
+    {
+     "id": "host-session-id-markup",
+     "default": true,
+     "needs": [],
+     "spec": {
+      "target": "arg",
+      "arg": "host_session_id",
+      "regex": "[<>\\x22\\x27\\x60]",
+      "msg": "Markup in host_session_id (CVE-2026-48164)",
+      "reference": "https://github.com/CollaboraOnline/online/security/advisories/GHSA-wgmm-q3ch-64jj",
+      "source": "all"
+     },
+     "tests": [
+      {
+       "path": "/browser/0a1b2c3d/cool.html?host_session_id=%22%3E%3Csvg%20onload%3Dalert(1)%3E",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/browser/0a1b2c3d/cool.html",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+       },
+       "body": "access_token=abc&host_session_id=%3Cb%3E",
+       "expect": 403
+      },
+      {
+       "path": "/browser/0a1b2c3d/cool.html?host_session_id=4f1c2a9e-77b3",
+       "method": "GET",
+       "expect": 200
+      }
+     ],
+     "refs": [
+      "https://github.com/CollaboraOnline/online/security/advisories/GHSA-wgmm-q3ch-64jj"
+     ],
+     "cves": [
+      "CVE-2026-48164"
+     ]
+    },
+    {
+     "id": "discovery-external",
+     "default": false,
+     "needs": [],
+     "spec": {
+      "target": "path",
+      "regex": "^/hosting/(?:discovery|capabilities)(?:/|$)",
+      "msg": "WOPI discovery from outside (only the WOPI hosts need it)",
+      "reference": "https://github.com/CollaboraOnline/online/security/advisories/",
+      "source": "external"
+     },
+     "tests": [
+      {
+       "path": "/hosting/discovery",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/hosting/capabilities",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/hosting/discovery",
+       "method": "GET",
+       "expect": 200,
+       "source": "internal"
+      }
+     ],
+     "refs": [],
+     "cves": []
+    }
+   ]
+  },
+  {
+   "id": "oxoffice",
+   "app": "OxOffice Online",
+   "rules": [
+    {
+     "id": "admin-console",
+     "default": true,
+     "needs": [],
+     "spec": {
+      "target": "path",
+      "regex": "^/(?:(?:browser|loleaflet)/[^/]+/admin/|(?:oxool|lool|cool)/(?:adminws|getmetrics)(?:/|$))",
+      "msg": "Document server admin console or metrics from outside",
+      "reference": "https://github.com/CollaboraOnline/online/security/advisories/",
+      "source": "external"
+     },
+     "tests": [
+      {
+       "path": "/browser/0a1b2c3d/admin/admin.html",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/oxool/adminws",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/oxool/getMetrics",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/browser/0a1b2c3d/admin/admin.html",
+       "method": "GET",
+       "expect": 200,
+       "source": "internal"
+      },
+      {
+       "path": "/browser/0a1b2c3d/oxool.html?WOPISrc=https%3A%2F%2Fwopi.example.com%2Fwopi%2Ffiles%2F1",
+       "method": "GET",
+       "expect": 200
+      }
+     ],
+     "refs": [
+      "https://github.com/CollaboraOnline/online/security/advisories/GHSA-m33r-gr95-hh9m"
+     ],
+     "cves": [
+      "CVE-2026-130163"
+     ]
+    },
+    {
+     "id": "conversion-api",
+     "default": true,
+     "needs": [],
+     "spec": {
+      "target": "path",
+      "regex": "^/(?:oxool|lool|cool)/(?:convert-to|extract-link-targets|extract-document-structure|transform-document-structure|get-thumbnail|render-search-result)(?:/|$)",
+      "msg": "Document server conversion API from outside (no sign-in there)",
+      "reference": "https://github.com/CollaboraOnline/online/security/advisories/GHSA-cf9v-hrj7-8p4v",
+      "source": "external"
+     },
+     "tests": [
+      {
+       "path": "/oxool/convert-to/pdf",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "multipart/form-data; boundary=jtx"
+       },
+       "body": "--jtx\r\nContent-Disposition: form-data; name=\"data\"; filename=\"a.odt\"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n--jtx--\r\n",
+       "expect": 403
+      },
+      {
+       "path": "/lool/convert-to",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "multipart/form-data; boundary=jtx"
+       },
+       "body": "--jtx\r\nContent-Disposition: form-data; name=\"data\"; filename=\"a.odt\"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n--jtx--\r\n",
+       "expect": 403
+      },
+      {
+       "path": "/oxool/get-thumbnail",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "multipart/form-data; boundary=jtx"
+       },
+       "body": "--jtx\r\nContent-Disposition: form-data; name=\"data\"; filename=\"a.odt\"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n--jtx--\r\n",
+       "expect": 403
+      },
+      {
+       "path": "/oxool/https%3A%2F%2Fwopi.example.com%2Fwopi%2Ffiles%2F1/ws",
+       "method": "GET",
+       "expect": 200
+      }
+     ],
+     "refs": [
+      "https://github.com/CollaboraOnline/online/security/advisories/GHSA-cf9v-hrj7-8p4v"
+     ],
+     "cves": [
+      "CVE-2026-77276"
+     ]
+    },
+    {
+     "id": "discovery-external",
+     "default": false,
+     "needs": [],
+     "spec": {
+      "target": "path",
+      "regex": "^/hosting/(?:discovery|capabilities)(?:/|$)",
+      "msg": "WOPI discovery from outside (only the WOPI hosts need it)",
+      "reference": "https://github.com/CollaboraOnline/online/security/advisories/",
+      "source": "external"
+     },
+     "tests": [
+      {
+       "path": "/hosting/discovery",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/hosting/capabilities",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/hosting/discovery",
+       "method": "GET",
+       "expect": 200,
+       "source": "internal"
+      }
+     ],
+     "refs": [],
+     "cves": []
+    }
+   ]
+  },
+  {
+   "id": "onlyoffice",
+   "app": "ONLYOFFICE Docs",
+   "rules": [
+    {
+     "id": "status-pages",
+     "default": true,
+     "needs": [],
+     "spec": {
+      "target": "path",
+      "regex": "^(?:/\\d+\\.\\d+\\.\\d+[.-]\\w+)?/(?:admin|info|internal)(?:/|$)",
+      "msg": "ONLYOFFICE admin, status or cluster pages from outside",
+      "reference": "https://helpcenter.onlyoffice.com/docs/installation/docs-securityguide.aspx",
+      "source": "external"
+     },
+     "tests": [
+      {
+       "path": "/info/info.json",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/admin",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/internal/cluster/inactive",
+       "method": "PUT",
+       "expect": 403
+      },
+      {
+       "path": "/9.3.8-0/info/info.json",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/info/info.json",
+       "method": "GET",
+       "expect": 200,
+       "source": "internal"
+      },
+      {
+       "path": "/web-apps/apps/api/documents/api.js",
+       "method": "GET",
+       "expect": 200
+      }
+     ],
+     "refs": [],
+     "cves": []
+    },
+    {
+     "id": "example-app",
+     "default": true,
+     "needs": [],
+     "spec": {
+      "target": "path",
+      "regex": "^(?:/\\d+\\.\\d+\\.\\d+[.-]\\w+)?/example(?:/|$)",
+      "msg": "ONLYOFFICE test example from outside (CVE-2023-46988)",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2023-46988",
+      "source": "external"
+     },
+     "tests": [
+      {
+       "path": "/example/editor?fileName=a.docx&fileExt=..%2F..%2Fx",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/example/",
+       "method": "GET",
+       "expect": 403
+      },
+      {
+       "path": "/example/",
+       "method": "GET",
+       "expect": 200,
+       "source": "internal"
+      },
+      {
+       "path": "/examples-of-docs/readme.html",
+       "method": "GET",
+       "expect": 200
+      }
+     ],
+     "refs": [
+      "https://nvd.nist.gov/vuln/detail/CVE-2023-46988"
+     ],
+     "cves": [
+      "CVE-2023-46988"
+     ]
+    },
+    {
+     "id": "docbuilder",
+     "default": true,
+     "needs": [],
+     "spec": {
+      "target": "path",
+      "regex": "^(?:/\\d+\\.\\d+\\.\\d+[.-]\\w+)?/docbuilder(?:/|$)",
+      "msg": "ONLYOFFICE DocBuilder from outside (CVE-2026-113627, CVE-2026-110385)",
+      "reference": "https://www.rapid7.com/blog/post/ve-from-view-only-access-to-container-root-five-vulnerabilities-in-onlyoffice-docs-fixed/",
+      "source": "external"
+     },
+     "tests": [
+      {
+       "path": "/docbuilder?token=x",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"async\":false}",
+       "expect": 403
+      },
+      {
+       "path": "/9.3.8-0/docbuilder",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{}",
+       "expect": 403
+      },
+      {
+       "path": "/docbuilder",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{}",
+       "expect": 200,
+       "source": "internal"
+      }
+     ],
+     "refs": [
+      "https://www.rapid7.com/blog/post/ve-from-view-only-access-to-container-root-five-vulnerabilities-in-onlyoffice-docs-fixed/"
+     ],
+     "cves": [
+      "CVE-2026-113627",
+      "CVE-2026-110385"
+     ]
+    },
+    {
+     "id": "server-apis-external",
+     "default": false,
+     "needs": [],
+     "spec": {
+      "target": "path",
+      "regex": "^(?:/\\d+\\.\\d+\\.\\d+[.-]\\w+)?/(?:converter|convertservice\\.ashx|coauthoring/commandservice\\.ashx|command)(?:/|$)",
+      "msg": "ONLYOFFICE conversion and command APIs from outside",
+      "reference": "https://api.onlyoffice.com/docs/docs-api/additional-api/command-service/",
+      "source": "external"
+     },
+     "tests": [
+      {
+       "path": "/ConvertService.ashx",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{}",
+       "expect": 403
+      },
+      {
+       "path": "/coauthoring/CommandService.ashx",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{\"c\":\"version\"}",
+       "expect": 403
+      },
+      {
+       "path": "/converter",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{}",
+       "expect": 403
+      },
+      {
+       "path": "/ConvertService.ashx",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/json"
+       },
+       "body": "{}",
+       "expect": 200,
+       "source": "internal"
+      }
+     ],
+     "refs": [],
+     "cves": []
+    },
+    {
+     "id": "downloadas-format-traversal",
+     "default": true,
+     "needs": [],
+     "spec": {
+      "target": "arg",
+      "arg": "cmd",
+      "regex": "(?i)(?:\\.\\.|%2e%2e)(?:[/\\x5c]|%2f|%5c)",
+      "msg": "ONLYOFFICE save format with a path (CVE-2026-97727)",
+      "reference": "https://www.rapid7.com/blog/post/ve-from-view-only-access-to-container-root-five-vulnerabilities-in-onlyoffice-docs-fixed/",
+      "source": "all"
+     },
+     "tests": [
+      {
+       "path": "/downloadas/ignored?cmd=%7B%22format%22%3A%22..%2F..%2F..%2Ftmp%2Fx%22%2C%22savetype%22%3A3%7D",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/octet-stream"
+       },
+       "body": "x",
+       "expect": 403
+      },
+      {
+       "path": "/downloadas/ignored?cmd=%7B%22format%22%3A%22%252e%252e%252ftmp%22%7D",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/octet-stream"
+       },
+       "body": "x",
+       "expect": 403
+      },
+      {
+       "path": "/downloadas/0123abcd?cmd=%7B%22format%22%3A%22docx%22%2C%22savetype%22%3A3%7D",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/octet-stream"
+       },
+       "body": "x",
+       "expect": 200
+      }
+     ],
+     "refs": [
+      "https://www.rapid7.com/blog/post/ve-from-view-only-access-to-container-root-five-vulnerabilities-in-onlyoffice-docs-fixed/"
+     ],
+     "cves": [
+      "CVE-2026-97727"
+     ]
+    },
+    {
+     "id": "save-content-type",
+     "kind": "exclusion",
+     "default": "crs_blocks",
+     "needs": [],
+     "spec": {
+      "path": {
+       "mode": "regex",
+       "value": "^(?:/\\d+\\.\\d+\\.\\d+[.-]\\w+)?/(?:downloadas|savefile)/"
+      },
+      "method": "POST",
+      "source": "all",
+      "content_type": "^application/octet-stream\\s*(?:;|$)",
+      "action": "remove_rule",
+      "rule_ids": [
+       920420
+      ]
+     },
+     "tests": [
+      {
+       "path": "/downloadas/0123abcd?cmd=%7B%22format%22%3A%22docx%22%7D",
+       "method": "POST",
+       "headers": {
+        "Content-Type": "application/octet-stream"
+       },
+       "body": "x",
+       "expect": 200
+      }
+     ],
+     "refs": [],
      "cves": []
     }
    ]

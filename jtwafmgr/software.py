@@ -579,9 +579,16 @@ def extract_version(probe, status, headers, body):
         v = headers.get(probe['header'].lower())
     elif probe.get('json'):
         try:
-            v = _json_at(json.loads(body.decode('utf-8', 'replace')), probe['json'])
+            doc = json.loads(body.decode('utf-8', 'replace'))
         except ValueError:
-            v = None
+            doc = None
+        v = _json_at(doc, probe['json'])
+        # 0.5.58: one endpoint, several products (Collabora and OxOffice both answer /hosting/capabilities): the
+        # answer must also match these fields, or the version is not this product's
+        for path, rx in (probe.get('require') or {}).items():
+            got = _json_at(doc, path)
+            if not re.search(rx, '' if got is None else str(got)):
+                v = None
     elif probe.get('regex'):
         m = re.search(probe['regex'], body.decode('utf-8', 'replace'))
         if m and probe.get('regex_format'):

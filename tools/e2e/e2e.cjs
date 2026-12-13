@@ -90,7 +90,7 @@ async function audit(page, where) {
         return head && parseFloat(getComputedStyle(c).borderLeftWidth) >= 2 && /inset/.test(getComputedStyle(head).boxShadow)
       }).map((c) => (c.querySelector('h2, .cardhead') || c).innerText.trim().slice(0, 30)) };
     for (const b of document.querySelectorAll('button, a.btn')) {
-      if (b.classList.contains('dp-day')) continue;
+      if (b.classList.contains('dp-day') || b.classList.contains('qr-btn')) continue;   // the date / the duration is the content (check_ui BUTTON_EXEMPT_CLASSES)
       if (!b.querySelector('svg') && b.offsetParent !== null) out.noicon.push((b.innerText || b.getAttribute('aria-label') || '').trim().slice(0, 40));
     }
     return out;
@@ -269,6 +269,41 @@ async function audit(page, where) {
     ok(/\d/.test(v), 'datepicker shows a value: ' + v.trim());
     await page.screenshot({ path: SHOTS + '/events-after-date.png' });
   } else problems.push('events: no datepicker');
+  // 0.5.58: quick ranges (Graylog-like): one click applies, the range stays relative, other filters keep it
+  {
+    await page.goto(base + '/events', { waitUntil: 'networkidle' });
+    const qr = page.locator('main .quickrange .qr-btn');
+    ok(await qr.count() === 12, 'events: quick ranges shown (' + await qr.count() + ')');
+    const seen = [];
+    const onReq = (r) => { const u = r.url(); if (/\/api\/v1\/events\?/.test(u)) seen.push(new URL(u).searchParams.get('since') || '') };
+    page.on('request', onReq);
+    await qr.nth(7).click();                 // 2 days
+    await page.waitForLoadState('networkidle');
+    const u1 = new URL(page.url());
+    ok(u1.searchParams.get('range') === '2d' && !u1.searchParams.get('since'), 'events: quick range in the address (' + u1.search + ')');
+    ok(await qr.nth(7).getAttribute('aria-pressed') === 'true', 'events: quick range button pressed');
+    const s1 = seen.filter(Boolean).pop() || '';
+    const age = (Date.now() - Date.parse(s1)) / 3600e3;
+    ok(age > 47.9 && age < 48.1, 'events: quick range asks for the last 48 hours (' + s1 + ')');
+    ok(/\d/.test(await page.locator('#ev-f-since').innerText()), 'events: quick range shows its start in the form');
+    await page.waitForTimeout(1500);
+    await page.locator('.pagehead button', { has: page.locator('svg') }).last().click();      // refresh
+    await page.waitForLoadState('networkidle');
+    const s2 = seen.filter(Boolean).pop() || '';
+    ok(Date.parse(s2) > Date.parse(s1), 'events: a refresh moves the quick range along (' + s1 + ' -> ' + s2 + ')');
+    await page.locator('main form.filters input').first().fill('example.com');
+    await page.locator('main form.filters button[type=submit]').click();
+    await page.waitForLoadState('networkidle');
+    const u2 = new URL(page.url());
+    ok(u2.searchParams.get('range') === '2d' && u2.searchParams.get('host') === 'example.com' && !u2.searchParams.get('since'), 'events: another filter keeps the quick range (' + u2.search + ')');
+    await qr.last().click();                 // all
+    await page.waitForLoadState('networkidle');
+    const u3 = new URL(page.url());
+    ok(!u3.searchParams.get('range') && !u3.searchParams.get('since') && u3.searchParams.get('host') === 'example.com', 'events: "all" drops the time condition only (' + u3.search + ')');
+    page.off('request', onReq);
+    await page.goto(base + '/events?range=1h', { waitUntil: 'networkidle' });
+    await page.screenshot({ path: SHOTS + '/events-quickrange.png' });
+  }
   // outside configuration changes: "files" opens right under its row, not at the end of the page
   await page.goto(base + '/config-changes', { waitUntil: 'networkidle' });
   const fbtn = page.locator('#cfgchg-list tbody tr button, .datatable tbody tr button').filter({ has: page.locator('svg') }).first();

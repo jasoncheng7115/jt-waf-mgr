@@ -12,7 +12,7 @@ import urllib.parse
 HOST_RE = re.compile(r'^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+$')
 SIZE_RE = re.compile(r'^(?:0|[1-9][0-9]{0,5}[kmg]?)$')
 PATH_RE = re.compile(r'^/[A-Za-z0-9_./@+-]{1,250}$')
-PRESETS = ('generic', 'synology', 'qnap')
+PRESETS = ('generic', 'synology', 'qnap', 'docserver')
 MAX_LINES = 2000
 
 
@@ -131,15 +131,16 @@ def example(opts, internal_networks=(), mem_bytes=None):
         raise VhostError('invalid_port', 'port')
     scheme, backend = _backend(opts.get('backend'))
     nas = preset in ('synology', 'qnap')
-    body = str(opts.get('upload') or ('1g' if nas else '10m')).strip().lower()
+    doc = preset == 'docserver'
+    body = str(opts.get('upload') or ('1g' if nas else '210m' if doc else '10m')).strip().lower()
     if not SIZE_RE.match(body):
         raise VhostError('invalid_upload', 'upload')
     cert, key = str(opts.get('cert') or ''), str(opts.get('key') or '')
     if not (PATH_RE.match(cert) and PATH_RE.match(key)):
         raise VhostError('invalid_cert', 'cert')
     internal = bool(opts.get('internal_only', True))
-    websocket = bool(opts.get('websocket', nas))
-    stream = nas or bool(opts.get('stream_uploads'))
+    websocket = bool(opts.get('websocket', nas or doc))
+    stream = nas or doc or bool(opts.get('stream_uploads'))
     v6 = bool(opts.get('ipv6', True))
     # 0.5.48: Synology Photos for iOS uploads with "multipart/form-data; charset=utf-8; boundary=...", which
     # ModSecurity (3.0.9 to 3.0.17) does not parse: the body goes uninspected, and the protection set's
@@ -161,6 +162,13 @@ def example(opts, internal_networks=(), mem_bytes=None):
         L.append('# QNAP QTS: the web interface and the apps (Qfile, QuMagie, Qsync) use this one port. QTS blocks the')
         L.append('# address it sees after failed logins (Network Access Protection): behind a proxy check what your QTS')
         L.append('# version does with X-Forwarded-For, or one person\'s wrong password can lock everyone out.')
+    if doc:
+        # 0.5.58: a WOPI document server (Collabora Online / CODE, OxOffice Online, ONLYOFFICE Docs and its forks):
+        # the layout in use in front of real Collabora CODE, OxOffice Online and Nextcloud Office Document Server sites
+        L.append('# WOPI document server (Collabora Online, OxOffice Online, ONLYOFFICE Docs): behind this proxy the server')
+        L.append('# sees every client as the proxy, so its own address limits do nothing -- the admin consoles, metrics,')
+        L.append('# conversion and command APIs and discovery are kept to the local network here, the test pages refused.')
+        L.append('# The editor page sends its own frame-ancestors (set the WOPI hosts in the server\'s configuration).')
     big = body == '0' or (mem_bytes and _bytes(body) > mem_bytes // 4)
     if big:
         L.append('# NOTE: with ModSecurity on, nginx reads a whole upload into memory first; keep client_max_body_size')
@@ -208,6 +216,24 @@ def example(opts, internal_networks=(), mem_bytes=None):
               '        proxy_set_header X-Forwarded-For "";', '        proxy_set_header X-Real-IP "";',
               '        proxy_http_version 1.1;', '        proxy_request_buffering off;', '        proxy_buffering off;',
               '        proxy_read_timeout 3600s;', '        proxy_send_timeout 3600s;', '    }', '']
+    if doc:
+        V = r'(?:/\d+\.\d+\.\d+[.-]\w+)?'      # ONLYOFFICE's /<version>/ prefix
+        L += ['    # the test pages (ONLYOFFICE /example: CVE-2023-46988): refused for everyone',
+              '    location ~* ^%s/example(?:/|$) {' % V, '        return 403;', '    }', '',
+              '    # admin consoles and metrics, conversion and command APIs, the document builder, status pages and WOPI',
+              '    # discovery: the local network only (the WOPI hosts and integrating servers call them from there)',
+              '    location ~* ^(?:/(?:cool|lool|oxool)/(?:adminws|getmetrics|convert-to|extract-link-targets|'
+              'extract-document-structure|transform-document-structure|get-thumbnail|render-search-result)(?:[/.]|$)|'
+              '/(?:browser|loleaflet)/[^/]+/admin/|%s/(?:admin|info|internal|docbuilder|converter|convertservice\\.ashx|'
+              'coauthoring/commandservice\\.ashx|command|hosting/(?:discovery|capabilities))(?:[/.]|$)) {' % V]
+        L += ['        allow %s;' % n for n in nets] + ['        deny all;',
+              '        proxy_pass %s://%s;' % (scheme, backend), '        proxy_http_version 1.1;']
+        if scheme == 'https':
+            L += ['        proxy_ssl_verify off;', '        proxy_ssl_server_name on;']
+        L += ['        proxy_set_header Host %s;' % host_hdr, '        proxy_set_header X-Real-IP $remote_addr;',
+              '        proxy_set_header X-Forwarded-For $remote_addr;', '        proxy_set_header X-Forwarded-Proto $scheme;',
+              '        proxy_set_header Upgrade $http_upgrade;', '        proxy_set_header Connection $%s;' % var,
+              '    }', '']
     L += [
           '    location / {', '        proxy_pass %s://%s;' % (scheme, backend), '        proxy_http_version 1.1;']
     if scheme == 'https':
@@ -220,7 +246,12 @@ def example(opts, internal_networks=(), mem_bytes=None):
           '        proxy_set_header X-Forwarded-Proto $scheme;']
     if websocket:
         L += ['        proxy_set_header Upgrade $http_upgrade;', '        proxy_set_header Connection $%s;' % var]
-    if stream:
+    if doc:
+        L += ['        proxy_set_header X-Forwarded-Host $host;      # ONLYOFFICE builds its links from it',
+              '        proxy_request_buffering off;', '        proxy_buffering off;',
+              '        proxy_read_timeout 36000s;                    # an editing session stays open for hours',
+              '        proxy_send_timeout 36000s;']
+    elif stream:
         L += ['        proxy_request_buffering off;', '        proxy_buffering off;',
               '        proxy_read_timeout 3600s;', '        proxy_send_timeout 3600s;']
     else:

@@ -29,6 +29,7 @@ BUTTON_EXEMPT_CLASSES = {
     'dp-day': 'calendar day cells: the date number is the content',
     'wr-tab': 'war room page tabs: the page name is the content (a wall board, as in the design)',
     'wr-rankrow': 'war room ranking rows: the country code, name and numbers are the content',
+    'qr-btn': 'quick time ranges (QuickRange): the duration is the content, a row like Graylog\'s',
 }
 
 

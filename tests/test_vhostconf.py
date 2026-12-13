@@ -112,3 +112,33 @@ class TestExample(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestDocServer0558(unittest.TestCase):
+    """0.5.58: the WOPI document server example (Collabora, OxOffice, ONLYOFFICE)."""
+
+    def test_docserver(self):
+        import re
+        o = vhostconf.example({'preset': 'docserver', 'host': 'office.example.com', 'backend': 'http://192.0.2.22:80',
+                               'cert': '/etc/ssl/example/fullchain.pem', 'key': '/etc/ssl/example/privkey.pem',
+                               'internal_only': False}, ['192.168.0.0/16'])
+        text = o['text']
+        self.assertIn('client_max_body_size 210m;', text)
+        self.assertIn('proxy_read_timeout 36000s;', text)
+        self.assertIn('Upgrade $http_upgrade', text)
+        lan = [l for l in text.splitlines() if 'adminws' in l][0].split('~* ', 1)[1].rsplit(' {', 1)[0]
+        test = [l for l in text.splitlines() if '/example(' in l][0].split('~* ', 1)[1].rsplit(' {', 1)[0]
+        lan_rx, test_rx = re.compile(lan, re.I), re.compile(test, re.I)
+        for p in ('/browser/0a1b/admin/admin.html', '/cool/adminws', '/oxool/getMetrics', '/cool/convert-to/pdf',
+                  '/hosting/discovery', '/hosting/capabilities', '/9.3.8-0/info/info.json', '/ConvertService.ashx',
+                  '/coauthoring/CommandService.ashx', '/command', '/docbuilder', '/internal/cluster/inactive'):
+            self.assertTrue(lan_rx.search(p), p)
+        for p in ('/browser/0a1b/cool.html', '/web-apps/apps/api/documents/api.js', '/doc/x/c/', '/hosting/wopi/word/edit',
+                  '/commands.js', '/information', '/cool/https%3A%2F%2Fa/ws'):
+            self.assertFalse(lan_rx.search(p), p)
+        self.assertTrue(test_rx.search('/example/editor') and test_rx.search('/9.3.8-0/example'))
+        self.assertFalse(test_rx.search('/examples/x'))
+        # the local network only, inside that location (the site itself is public here)
+        block = text.split('adminws', 1)[1].split('}', 1)[0]
+        self.assertIn('allow 192.168.0.0/16;', block)
+        self.assertIn('deny all;', block)

@@ -6,9 +6,10 @@
       <button v-if="canBundle" type="button" class="btn small" :class="{ on: showBundle }" :aria-pressed="showBundle ? 'true' : 'false'" @click="showBundle = !showBundle"><Icon name="download" />{{ t('supbundle.open') }}</button>
       <button type="button" class="btn small ghost" :disabled="loading" @click="load(true)"><Icon name="refresh" />{{ t('common.refresh') }}</button>
     </div>
-    <SupportBundle v-if="showBundle" :query="route.query" @close="showBundle = false" />
+    <SupportBundle v-if="showBundle" :query="{ ...route.query, ...params() }" @close="showBundle = false" />
     <FlowSteps v-if="showGuide" :title="t('guide.ev.title')" :steps="flow" :note="t('guide.ev.note')" />
     <FindVisit />
+    <QuickRange :model-value="activeRange" :all-on="!activeRange && !route.query.since && !route.query.until" @update:model-value="pickRange" />
     <form class="filters" @submit.prevent="apply">
       <div class="field" :class="fieldClass('since')"><label for="ev-f-since">{{ t('filter.since') }}</label>
         <DatePicker id="ev-f-since" v-model="f.since" mode="datetime" :presets="sincePresets" /></div>
@@ -39,7 +40,7 @@
     </form>
     <ErrorBox :error="error" />
     <section class="card">
-      <EventTimeline :query="params()" @select="(r) => router.push({ query: { ...route.query, since: r.since, until: r.until } })" />
+      <EventTimeline :query="params()" @select="(r) => router.push({ query: { ...noRange(), since: r.since, until: r.until } })" />
     </section>
     <Loading v-if="loading && !items.length" />
     <section v-if="items.length" class="card">
@@ -92,6 +93,8 @@ import EventTable from '../components/EventTable.vue'
 import Icon from '../components/Icon.vue'
 import SelectBox from '../components/SelectBox.vue'
 import DatePicker from '../components/DatePicker.vue'
+import QuickRange from '../components/QuickRange.vue'
+import { rangeMs } from '../timeRange.js'
 import FlowSteps from '../components/FlowSteps.vue'
 import FindVisit from '../components/FindVisit.vue'
 import SupportBundle from '../components/SupportBundle.vue'
@@ -277,19 +280,23 @@ function toIso(local) {
   return toLocalInput(d.toISOString()) + sign + p(off / 60) + ':' + p(off % 60)
 }
 
+// a quick range ("range=2d", relative): the start time is worked out again on every load, so a refresh moves along
+const activeRange = computed(() => (typeof route.query.range === 'string' && rangeMs(route.query.range) ? route.query.range : ''))
+const rangeSince = ref('')      // the start shown in the form for the active range (applying it unchanged keeps the range)
+function queryValue(k) {
+  if (k === 'since' && activeRange.value) return rangeSince.value
+  if (k === 'until' && activeRange.value) return ''
+  const v = typeof route.query[k] === 'string' ? route.query[k] : ''
+  return (k === 'since' || k === 'until') ? toLocalInput(v) : v
+}
 const { dirty, fieldClass } = useFilterState(f, () => {
   const o = {}
-  for (const k of KEYS) {
-    const v = typeof route.query[k] === 'string' ? route.query[k] : ''
-    o[k] = (k === 'since' || k === 'until') ? toLocalInput(v) : v
-  }
+  for (const k of KEYS) o[k] = queryValue(k)
   return o
 })
 function fromQuery() {
-  for (const k of KEYS) {
-    const v = typeof route.query[k] === 'string' ? route.query[k] : ''
-    f[k] = (k === 'since' || k === 'until') ? toLocalInput(v) : v
-  }
+  rangeSince.value = activeRange.value ? ago(rangeMs(activeRange.value)) : ''
+  for (const k of KEYS) f[k] = queryValue(k)
 }
 function params() {
   const p = {}
@@ -297,7 +304,23 @@ function params() {
     const v = typeof route.query[k] === 'string' ? route.query[k] : ''
     if (v) p[k] = v
   }
+  if (activeRange.value) {
+    delete p.until
+    p.since = toIso(ago(rangeMs(activeRange.value)))
+  }
   return p
+}
+function noRange() {
+  const q = { ...route.query }
+  delete q.range
+  return q
+}
+function pickRange(key) {
+  const q = noRange()
+  delete q.since
+  delete q.until
+  if (key) q.range = key
+  router.push({ query: q })
 }
 
 async function load(fresh) {
@@ -320,7 +343,11 @@ async function load(fresh) {
 
 function apply() {
   const q = {}
+  // the range's start left as it was: the range stays relative
+  const keepRange = activeRange.value && f.since === rangeSince.value && !f.until
+  if (keepRange) q.range = activeRange.value
   for (const k of KEYS) {
+    if (keepRange && (k === 'since' || k === 'until')) continue
     let v = f[k]
     if (k === 'since' || k === 'until') v = toIso(v)
     if (v) q[k] = v

@@ -2,6 +2,20 @@
 
 **English** · [繁體中文](CHANGELOG_zh-TW.md) · [日本語](CHANGELOG_ja.md)
 
+## 0.5.58 (2026-12-13)
+
+- Events list: quick time ranges above the filters, like Graylog: the last 5, 15 or 30 minutes, 1, 2 or 8 hours, 1, 2, 7, 14 or 30 days, or all. One click applies it, and the range stays relative: the address keeps `range=2d`, and a refresh moves the range along with the clock. Another filter applied afterwards keeps the range; picking a start time of your own makes it fixed.
+- Protection sets for WOPI document servers, written from the vendors' advisories and replayed in a real nginx + ModSecurity 3.0.9 and 3.0.17 + CRS 4.30 sandbox (Collabora 15, OxOffice 12, ONLYOFFICE 21 requests, all as expected):
+  - Collabora Online / CODE: admin console and metrics from outside (CVE-2026-130163), the conversion API from outside (no sign-in there; CVE-2026-77276), markup in host_session_id (CVE-2026-48164); WOPI discovery from outside (not ticked by default).
+  - OxOffice Online: the same admin, metrics, conversion and discovery rules for its /oxool/ paths.
+  - ONLYOFFICE Docs and its forks (Nextcloud Office Document Server): admin, status and cluster pages from outside, the test example (CVE-2023-46988), DocBuilder (CVE-2026-113627, CVE-2026-110385), save formats with a path (CVE-2026-97727); the conversion and command APIs from outside (not ticked by default); an exclusion for saving (application/octet-stream to /downloadas/ and /savefile/, ticked when the CRS score refuses outside requests).
+- Zimbra protection set: two more exclusions for the Modern web client, found on a real site after the first one: from outside it kept reloading, because its client settings files (/modern/clients/<name>/config.json, assets/browserconfig.xml) were refused by rule 930130 and its SOAP requests (sent as text/plain) by rule 920420. Ticked when the CRS score refuses outside requests.
+- Software list:
+  - OxOffice Online is recognised, and its version read from /hosting/capabilities. Collabora Online answers the same address: each now takes the version only when the product name is its own.
+  - The version of ONLYOFFICE Docs is read again: newer releases and forks (Nextcloud Office Document Server 9.3) no longer carry the "Version:" line the program looked for.
+  - Back-end hosts: a server that hides its version ("Server: Apache", "nginx", "Microsoft-IIS") is listed too, version unknown, so the threat intelligence follows the product. Before, a back-end Apache that said only "Apache" was left out and none of its vulnerabilities were looked for.
+- Sites page, example for a new site: a WOPI document server type. The admin consoles, metrics, conversion and command APIs, DocBuilder, status pages and WOPI discovery are kept to the local network (behind a proxy the server sees every client as the proxy, so its own address limits do nothing), the ONLYOFFICE test pages refused; the editing WebSocket without buffering and with long timeouts; 210 MB bodies. Also on the project page with the other proxy examples.
+
 ## 0.5.57 (2026-12-10)
 
 - Threat intelligence protects without a person more often, so an attack at night is blocked before anyone is at work:

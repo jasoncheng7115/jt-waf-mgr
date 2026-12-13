@@ -169,7 +169,7 @@ code.k { background: #eef2f8; border: 1px solid var(--border); border-radius: 6p
   <a class="home-top" id="home-top" href="index.html">&#8592; <span data-t="nav_home"></span></a>
   <nav class="links">
     <a href="#expect" data-t="nav_expect"></a><a href="#common" data-t="nav_common"></a><a href="#synology" data-t="nav_syno"></a>
-    <a href="#qnap" data-t="nav_qnap"></a><a href="#generic" data-t="nav_generic"></a>
+    <a href="#qnap" data-t="nav_qnap"></a><a href="#docserver" data-t="nav_docserver"></a><a href="#generic" data-t="nav_generic"></a>
   </nav>
   <a class="gh-btn" href="https://github.com/jasoncheng7115/jt-waf-mgr" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
   <div class="lang">
@@ -195,7 +195,7 @@ code.k { background: #eef2f8; border: 1px solid var(--border); border-radius: 6p
   </div>
   <div class="chips">
     <a class="chip" href="#expect" data-t="nav_expect"></a><a class="chip" href="#common" data-t="nav_common"></a><a class="chip" href="#synology" data-t="nav_syno"></a>
-    <a class="chip" href="#qnap" data-t="nav_qnap"></a><a class="chip" href="#generic" data-t="nav_generic"></a>
+    <a class="chip" href="#qnap" data-t="nav_qnap"></a><a class="chip" href="#docserver" data-t="nav_docserver"></a><a class="chip" href="#generic" data-t="nav_generic"></a>
   </div>
 </div></div>
 
@@ -424,6 +424,111 @@ sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></pre>
 <!-- proxy-example:ex-qnap:end -->
 </div></section>
 
+<section id="docserver"><div class="wrap">
+  <h2 data-t="doc_h"></h2><p class="sub" data-t="doc_sub"></p>
+  <ul class="ticks"><li data-t="doc1"></li><li data-t="doc2"></li><li data-t="doc3"></li><li data-t="doc4"></li></ul>
+<!-- proxy-example:ex-docserver:begin -->
+<div class="ex" id="ex-docserver-box">
+  <div class="exbar"><span class="exlbl" data-t="save_as"></span> <code class="path">/etc/nginx/sites-available/office.example.com.conf</code><button type="button" class="copy" data-copy="ex-docserver" data-t="copy"></button></div>
+  <pre class="conf"><code id="ex-docserver"># office.example.com -&gt; http://192.0.2.22:80 (example written by jt-waf-mgr; check it, save it as
+# /etc/nginx/sites-available/office.example.com.conf, link it into sites-enabled, then nginx -t and reload).
+# ModSecurity: switch it on for this site on the jt-waf-mgr sites page afterwards (an approved change).
+# WOPI document server (Collabora Online, OxOffice Online, ONLYOFFICE Docs): behind this proxy the server
+# sees every client as the proxy, so its own address limits do nothing -- the admin consoles, metrics,
+# conversion and command APIs and discovery are kept to the local network here, the test pages refused.
+# The editor page sends its own frame-ancestors (set the WOPI hosts in the server&#x27;s configuration).
+map $http_upgrade $office_connection_upgrade {
+    default upgrade;
+    &#x27;&#x27;      close;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name office.example.com;
+
+    ssl_certificate     /etc/ssl/example/fullchain.pem;
+    ssl_certificate_key /etc/ssl/example/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    server_tokens off;
+
+    # the local network only (delete these lines to publish the site)
+    allow 10.0.0.0/8;
+    allow 172.16.0.0/12;
+    allow 192.168.0.0/16;
+    allow 127.0.0.0/8;
+    allow ::1;
+    deny all;
+
+    add_header Strict-Transport-Security &quot;max-age=15768000&quot; always;
+    client_max_body_size 210m;
+
+    # the test pages (ONLYOFFICE /example: CVE-2023-46988): refused for everyone
+    location ~* ^(?:/\d+\.\d+\.\d+[.-]\w+)?/example(?:/|$) {
+        return 403;
+    }
+
+    # admin consoles and metrics, conversion and command APIs, the document builder, status pages and WOPI
+    # discovery: the local network only (the WOPI hosts and integrating servers call them from there)
+    location ~* ^(?:/(?:cool|lool|oxool)/(?:adminws|getmetrics|convert-to|extract-link-targets|extract-document-structure|transform-document-structure|get-thumbnail|render-search-result)(?:[/.]|$)|/(?:browser|loleaflet)/[^/]+/admin/|(?:/\d+\.\d+\.\d+[.-]\w+)?/(?:admin|info|internal|docbuilder|converter|convertservice\.ashx|coauthoring/commandservice\.ashx|command|hosting/(?:discovery|capabilities))(?:[/.]|$)) {
+        allow 10.0.0.0/8;
+        allow 172.16.0.0/12;
+        allow 192.168.0.0/16;
+        allow 127.0.0.0/8;
+        allow ::1;
+        deny all;
+        proxy_pass http://192.0.2.22:80;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $office_connection_upgrade;
+    }
+
+    location / {
+        proxy_pass http://192.0.2.22:80;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;   # replaced, never appended (a client cannot forge it)
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $office_connection_upgrade;
+        proxy_set_header X-Forwarded-Host $host;      # ONLYOFFICE builds its links from it
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_read_timeout 36000s;                    # an editing session stays open for hours
+        proxy_send_timeout 36000s;
+    }
+
+    access_log /var/log/nginx/office.example.com.access.log;
+    error_log  /var/log/nginx/office.example.com.error.log;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name office.example.com;
+    allow 10.0.0.0/8;
+    allow 172.16.0.0/12;
+    allow 192.168.0.0/16;
+    allow 127.0.0.0/8;
+    allow ::1;
+    deny all;
+    return 301 https://$host$request_uri;
+}
+</code></pre>
+  <div class="exbar"><span class="exlbl" data-t="then_run"></span><button type="button" class="copy" data-copy="ex-docserver-steps" data-t="copy"></button></div>
+  <pre class="cmd"><code id="ex-docserver-steps">sudo ln -s /etc/nginx/sites-available/office.example.com.conf /etc/nginx/sites-enabled/office.example.com.conf
+sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></pre>
+</div>
+<!-- proxy-example:ex-docserver:end -->
+</div></section>
+
 <section id="generic"><div class="wrap">
   <h2 data-t="generic_h"></h2><p class="sub" data-t="generic_sub"></p>
   <h3 class="exhead" data-t="gen_h3"></h3><p data-t="gen_p"></p>
@@ -621,6 +726,13 @@ const T = {
   "qnap1": "The QTS web interface and the apps (Qfile, QuMagie, Qsync) use the system's web port (Control Panel > System > General Settings). If the public port is not 443, Host needs the port as above.",
   "qnap2": "QTS blocks the address it sees after failed logins (Network Access Protection). Behind a proxy that can be the proxy for everyone: check what your QTS version does with X-Forwarded-For before you rely on it.",
   "qnap3": "Then apply the QNAP QTS protection set. Rules not yet measured on a real QTS are unticked by default.",
+  "nav_docserver": "Document servers",
+  "doc_h": "WOPI document servers (Collabora, OxOffice, ONLYOFFICE)",
+  "doc_sub": "Collabora Online / CODE, OxOffice Online and ONLYOFFICE Docs (and forks such as Nextcloud Office Document Server), edited from Nextcloud, Zimbra and other WOPI hosts.",
+  "doc1": "Behind a proxy the document server sees every client as the proxy, so its own address limits do nothing. The admin consoles, metrics, conversion and command APIs, the document builder and WOPI discovery are kept to the local network here; the ONLYOFFICE test pages are refused.",
+  "doc2": "The editing session is a WebSocket that stays open for hours: no buffering and long timeouts. Bodies up to 210 MB for documents of 200 MB.",
+  "doc3": "The editor page sends its own frame-ancestors: list your WOPI hosts in the configuration of the document server (Collabora / OxOffice: alias groups; ONLYOFFICE: the WOPI settings and the request filter), so it reads documents only from them.",
+  "doc4": "Then apply the protection set for your document server (Collabora Online, OxOffice Online or ONLYOFFICE Docs). The rules come from the advisories of the vendors; the proxy layout above is the one in use in front of real Collabora CODE 26.04, OxOffice Online 5.0 and Nextcloud Office Document Server 9.3 sites.",
   "generic_h": "Web applications",
   "generic_sub": "The plain case, and the same with WebSocket.",
   "gen_h3": "A web application",
@@ -684,6 +796,13 @@ const T = {
   "qnap1": "QTS 網頁介面與 App (Qfile、QuMagie、Qsync) 都用系統的網頁埠 (「控制台 → 系統 → 一般設定」)。對外的埠不是 443 時，Host 要和上面說的一樣帶埠號。",
   "qnap2": "QTS 會在登入失敗後封鎖它看到的位址 (網路存取保護)。在反向代理後面，它看到的可能是代理本身，等於封鎖所有人：使用前請先確認你的 QTS 版本怎麼處理 X-Forwarded-For。",
   "qnap3": "接著套用 QNAP QTS 防護組合。還沒在真的 QTS 上量測的規則預設不勾選。",
+  "nav_docserver": "文件伺服器",
+  "doc_h": "WOPI 文件伺服器 (Collabora、OxOffice、ONLYOFFICE)",
+  "doc_sub": "Collabora Online / CODE、OxOffice Online 與 ONLYOFFICE Docs (以及 Nextcloud Office Document Server 等分支)，由 Nextcloud、Zimbra 等 WOPI 主機開啟編輯。",
+  "doc1": "在反向代理後面，文件伺服器把所有人都看成代理本身，自己的位址限制沒有作用。這裡把管理主控台、監控數據、轉檔與指令 API、DocBuilder 與 WOPI discovery 限制在內網；ONLYOFFICE 的測試頁一律封鎖。",
+  "doc2": "編輯連線是會開好幾個小時的 WebSocket：不緩衝、逾時拉長。請求內容上限 210 MB，可處理 200 MB 的文件。",
+  "doc3": "編輯頁會送出自己的 frame-ancestors：請在文件伺服器的設定裡列出你的 WOPI 主機 (Collabora / OxOffice：alias groups；ONLYOFFICE：WOPI 設定與請求過濾)，它就只會向這些主機讀文件。",
+  "doc4": "接著套用你的文件伺服器對應的防護組合 (Collabora Online、OxOffice Online 或 ONLYOFFICE Docs)。規則依原廠安全公告撰寫；上面的反向代理寫法是實際用在 Collabora CODE 26.04、OxOffice Online 5.0、Nextcloud Office Document Server 9.3 站台前面的。",
   "generic_h": "網頁應用程式",
   "generic_sub": "一般的情況，以及加上 WebSocket 的版本。",
   "gen_h3": "一般網頁應用程式",
@@ -747,6 +866,13 @@ const T = {
   "qnap1": "QTS の Web 画面とアプリ (Qfile、QuMagie、Qsync) はシステムの Web ポートを使います (「コントロールパネル → システム → 一般設定」)。公開ポートが 443 でない場合は、上のとおり Host にポートを付けます。",
   "qnap2": "QTS はログインに失敗したアドレスをブロックします (ネットワークアクセス保護)。プロキシーの後ろではそれがプロキシー自身になり、全員がブロックされることがあります。頼る前に、お使いの QTS が X-Forwarded-For をどう扱うか確認してください。",
   "qnap3": "続けて QNAP QTS の防御セットを適用します。実際の QTS でまだ測っていないルールは既定でオフです。",
+  "nav_docserver": "文書サーバー",
+  "doc_h": "WOPI 文書サーバー (Collabora、OxOffice、ONLYOFFICE)",
+  "doc_sub": "Collabora Online / CODE、OxOffice Online、ONLYOFFICE Docs (Nextcloud Office Document Server などのフォークを含む)。Nextcloud、Zimbra などの WOPI ホストから編集します。",
+  "doc1": "プロキシーの後ろでは文書サーバーはすべてのクライアントをプロキシーとして見るため、サーバー自身のアドレス制限は効きません。ここでは管理コンソール、メトリクス、変換・コマンド API、DocBuilder、WOPI discovery をローカルネットワークに限定し、ONLYOFFICE のテストページは拒否します。",
+  "doc2": "編集セッションは何時間も開いたままの WebSocket です：バッファリングなし、タイムアウトは長め。本文の上限は 210 MB で、200 MB の文書を扱えます。",
+  "doc3": "編集ページは独自の frame-ancestors を送ります。文書サーバーの設定に WOPI ホストを登録してください (Collabora / OxOffice：alias groups、ONLYOFFICE：WOPI 設定とリクエストフィルター)。文書はそのホストからだけ読み込まれます。",
+  "doc4": "続いて文書サーバーに合った防御セット (Collabora Online、OxOffice Online、ONLYOFFICE Docs) を適用します。ルールはベンダーのアドバイザリーに基づきます。上のプロキシー構成は、実際の Collabora CODE 26.04、OxOffice Online 5.0、Nextcloud Office Document Server 9.3 のサイトの前で使っているものです。",
   "generic_h": "Web アプリ",
   "generic_sub": "一般的な場合と、WebSocket を使う場合です。",
   "gen_h3": "一般的な Web アプリ",
