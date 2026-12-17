@@ -2,6 +2,12 @@
 
 **English** · [繁體中文](CHANGELOG_zh-TW.md) · [日本語](CHANGELOG_ja.md)
 
+## 0.5.59 (2026-12-18)
+
+- Threat intelligence: after an announced security release came out, the search after it could see the release news ("8.5.14 Released!", the same release time) and queue another search, due at once: one whole search after another until 12 hours after the release. Seen on a real site on 2026-12-17 (PHP). A release already searched after is now remembered for 7 days.
+- Pages handed in to the threat intelligence: the result column had too little room. The address column took the width, so a page that found many vulnerabilities showed one word per line. The address column is narrower now (the whole address on hover), the same vulnerability in several applications is one line, at most 5 lines, then "and N more".
+- Regression samples: a path that only inside users were answered on is replayed from inside in the sandbox. Before, every sample was sent as an outside request, and the sandbox runs ModSecurity only, not nginx's own local-network limits: a block for outside requests only then failed on a path nginx already refuses from outside (two WOPI protection-set changes failed this way). The regression samples page shows these as "Sampled (inside users only)"; samples already kept get it at the next sampling.
+
 ## 0.5.58 (2026-12-13)
 
 - Events list: quick time ranges above the filters, like Graylog: the last 5, 15 or 30 minutes, 1, 2 or 8 hours, 1, 2, 7, 14 or 30 days, or all. One click applies it, and the range stays relative: the address keeps `range=2d`, and a refresh moves the range along with the clock. Another filter applied afterwards keeps the range; picking a start time of your own makes it fixed.

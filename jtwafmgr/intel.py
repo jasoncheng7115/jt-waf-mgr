@@ -1861,7 +1861,10 @@ def announce(app, run_id, anns, now, log=print):
     """An alert (and its notification) for each announced security release, and a search again once it is out."""
     from . import software
     db = app.db
-    pending = [x for x in _read_rechecks(app.cfg) if not x.get('done')]
+    # every re-check of the last 7 days, the ones already searched too (0.5.59): the search after a release sees the
+    # release news ("8.5.14 Released!", same time) and used to queue a re-check that was due at once -- one more whole
+    # run after another until 12 hours after the release
+    items = [x for x in _read_rechecks(app.cfg) if not x.get('done') or now - x['at'] < 7 * 86400]
     for a in anns:
         # a release still to come, or out in the last 12 hours: a release without a time, or older, is no notice (the
         # model offered nginx 1.30.7 and ModSecurity 3.0.17, both already installed here, as "announced")
@@ -1882,11 +1885,11 @@ def announce(app, run_id, anns, now, log=print):
         # once it is out, search again (RECHECK_AFTER later; the hourly timer wakes the job): the CVEs and the
         # attack are then public, and a virtual patch can be written
         if a['at'] and now - 12 * 3600 < a['at'] and not any(abs(x['at'] - a['at']) < 3600 and x.get('product') == a['product']
-                                                         for x in pending):
-            pending.append({'at': a['at'], 'product': a['product'], 'title': a['title']})
+                                                         for x in items):
+            items.append({'at': a['at'], 'product': a['product'], 'title': a['title']})
             log('intel: run %d: %s announced a security release for %s; searching again after it' % (
                 run_id, a['product'], a['release_at']))
-    _write_rechecks(app.cfg, pending)
+    _write_rechecks(app.cfg, items)
 
 
 def rechecks_due(cfg, now, mark=False):

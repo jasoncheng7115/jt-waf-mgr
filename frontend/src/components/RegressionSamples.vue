@@ -53,7 +53,7 @@ const nm = reactive({ method: 'GET', host: '', path: '/', note: '' })
 const canEdit = computed(() => hasRole('operator'))
 const isAdmin = computed(() => hasRole('admin'))
 
-const kindText = (r) => (r.pinned ? t('regr.pinned') : t('regr.auto'))
+const kindText = (r) => (r.pinned ? t('regr.pinned') : r.source === 'auto-lan' ? t('regr.auto_lan') : t('regr.auto'))
 const cols = computed(() => [
   { key: 'host', label: t('tests.host'), required: true },
   { key: 'request', label: t('tests.request'), value: (r) => r.path, text: (r) => r.method + ' ' + r.path },

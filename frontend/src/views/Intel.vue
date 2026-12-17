@@ -66,11 +66,12 @@
         </template>
         <DataTable v-if="(data.submissions || []).length" id="intel-submissions" :columns="subCols" :rows="data.submissions" row-key="id" :page-size="10" :default-sort="null">
           <template #cell-created_at="{ row }"><span class="nowrap">{{ fmtMinute(row.created_at) }}</span></template>
-          <template #cell-what="{ row }"><span v-if="row.url" class="mono small breakall">{{ safeText(row.url, 300) }}</span><span v-else class="small">{{ safeText(row.text, 200) }}</span></template>
+          <template #cell-what="{ row }"><span v-if="row.url" class="mono small breakall" :title="row.url">{{ safeText(row.url, 300) }}</span><span v-else class="small">{{ safeText(row.text, 200) }}</span></template>
           <template #cell-state="{ row }"><span class="badge" :class="subBadge(row.state)">{{ t('intel.sub_state.' + row.state) }}</span>
             <div v-if="row.error" class="small warn">{{ safeText(row.error, 300) }}</div></template>
           <template #cell-result="{ row }"><span class="small">{{ subResult(row) }}</span>
-            <div v-for="x in (row.result.threats || []).slice(0, 6)" :key="x" class="mono small">{{ x }}</div></template>
+            <div v-for="g in subGroups(row).shown" :key="g.id" class="subfound small"><span class="mono">{{ g.id }}</span> <span class="muted">{{ g.products.join(', ') }}</span></div>
+            <div v-if="subGroups(row).more" class="small muted">{{ t('intel.sub_more', { n: subGroups(row).more }) }}</div></template>
         </DataTable>
       </section>
 
@@ -372,10 +373,24 @@ const subText = ref('')
 const subCols = computed(() => [
   { key: 'created_at', label: t('intel.sub_col.time'), required: true },
   { key: 'created_by', label: t('intel.sub_col.by') },
-  { key: 'what', label: t('intel.sub_col.what'), class: 'c-fill', value: (r) => r.url || r.text },
+  { key: 'what', label: t('intel.sub_col.what'), class: 'c-subsrc', value: (r) => r.url || r.text },
   { key: 'state', label: t('intel.sub_col.state'), value: (r) => t('intel.sub_state.' + r.state) },
-  { key: 'result', label: t('intel.sub_col.result'), value: (r) => subResult(r) },
+  { key: 'result', label: t('intel.sub_col.result'), class: 'c-fill', value: (r) => subResult(r) },
 ])
+// "CVE-… Product" lines grouped by id, so one CVE that touches three applications is one line (0.5.59)
+function subGroups(r) {
+  const by = new Map()
+  for (const x of ((r.result || {}).threats || [])) {
+    const s = String(x)
+    const i = s.indexOf(' ')
+    const id = i > 0 ? s.slice(0, i) : s
+    const prod = i > 0 ? s.slice(i + 1) : ''
+    if (!by.has(id)) by.set(id, [])
+    if (prod && !by.get(id).includes(prod)) by.get(id).push(prod)
+  }
+  const all = [...by].map(([id, products]) => ({ id, products }))
+  return { shown: all.slice(0, 5), more: Math.max(0, all.length - 5) }
+}
 function subBadge(s) { return s === 'done' ? 'b-ok' : s === 'failed' ? 'b-blocked' : 'b-warn' }
 function subResult(r) {
   if (r.state !== 'done') return ''

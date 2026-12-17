@@ -1676,8 +1676,11 @@ class Workflow:
         return n < URGENT_PER_DAY
 
     def samples(self, limit=400):
-        rows = self.db.q('SELECT host, method, path FROM regression_samples ORDER BY pinned DESC, id DESC LIMIT ?', (limit,))
-        return [dict(x) for x in rows]
+        rows = self.db.q('SELECT host, method, path, source FROM regression_samples ORDER BY pinned DESC, id DESC LIMIT ?',
+                         (limit,))
+        # 'internal': a path only inside users were answered on (evidence.collect_samples, 0.5.59)
+        return [{'host': x['host'], 'method': x['method'], 'path': x['path'],
+                 'source': 'internal' if x['source'] == 'auto-lan' else 'external'} for x in rows]
 
     def equivalence_requests(self, limit=400):
         """Recent distinct requests from the event history (bodies are not logged) plus the samples."""
@@ -1687,7 +1690,7 @@ class Workflow:
                                                                              'PATCH') else 'GET',
                 'path': (x['path'] or '/') + ('?' + x['query'] if x['query'] else ''), 'source': x['origin']}
                for x in rows if (x['path'] or '/').startswith('/')]
-        out += [dict(s, source='external') for s in self.samples(100)]
+        out += self.samples(100)
         return out
 
     # --- decisions ------------------------------------------------------------------------

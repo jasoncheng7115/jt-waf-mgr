@@ -482,7 +482,10 @@ http {
                     cases.append(dict(t, source='internal', expect=403, origin='internal-same'))
         if r['direction'] == 'tighten' or r['kind'] in ('raw', 'bundle'):
             for x in samples:
-                cases.append({'host': x['host'], 'method': x['method'], 'path': x['path'], 'source': 'external',
+                # a path only inside users use is sent from inside (0.5.59): from outside the site itself may refuse
+                # it, and an outside-only block of it changes nothing anyone was answered on
+                cases.append({'host': x['host'], 'method': x['method'], 'path': x['path'],
+                              'source': 'internal' if x.get('source') == 'internal' else 'external',
                               'expect': 'not403', 'origin': 'regression'})
         # a country rule of the change (its own "passes" test names an address of an allowed country): preferred
         # wherever that country passes

@@ -918,5 +918,36 @@ class TestSandboxBuild(unittest.TestCase):
         out = sb.run_change(r, {}, [], app.workflow.managed, samples[:1] + samples[2:])
         self.assertTrue(out['ok'], out)
 
+    def test_inside_only_samples_are_sent_from_inside(self):
+        """A sample only inside users were answered on goes out from inside (0.5.59): an outside-only block of
+        a path nginx already refuses from outside is no regression; one covering inside sources still fails it."""
+        from jtwafmgr.sandbox import Sandbox
+        env = TempEnv()
+        self.addCleanup(env.cleanup)
+        app = App(env.cfg)
+        self.addCleanup(app.stop)
+        app.db.x("INSERT INTO regression_samples(host, method, path, source, added_at) VALUES "
+                 "('doc.example.com', 'GET', '/hosting/discovery', 'auto-lan', 0), "
+                 "('doc.example.com', 'GET', '/browser/x/cool.html', 'auto', 0)")
+        samples = app.workflow.samples()
+        self.assertEqual({x['path']: x['source'] for x in samples},
+                         {'/hosting/discovery': 'internal', '/browser/x/cool.html': 'external'})
+        sb = Sandbox(app.cfg, app.site)
+
+        def fake_run(replace, cases, *a, **k):
+            # the candidate refuses /hosting/ from outside only (or from everywhere, below)
+            return [{'status': 403 if replace and c['path'].startswith('/hosting/') and (
+                         c['source'] == 'external' or everywhere) else 200,
+                     'rules': [11260, 949110], 'engine': 'On'} for c in cases]
+        sb.run = fake_run
+        sb.replacements = lambda files, managed: {'x': 'y'}
+        r = {'op': 'add', 'kind': 'raw', 'direction': 'tighten', 'spec': '{}'}
+        everywhere = False
+        out = sb.run_change(r, {}, [], app.workflow.managed, samples)
+        self.assertTrue(out['ok'], out)
+        everywhere = True
+        out = sb.run_change(r, {}, [], app.workflow.managed, samples)
+        self.assertEqual([x['path'] for x in out['results'] if not x['ok']], ['/hosting/discovery'])
+
 if __name__ == '__main__':
     unittest.main()

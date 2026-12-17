@@ -435,9 +435,18 @@ async function audit(page, where) {
   await page.locator('.findvisit button[type=submit]').click();
   await page.waitForURL(/\/lookup\//, { timeout: 8000 }).catch(() => {});
   ok(/\/lookup\/203\.0\.113\.9/.test(page.url()), 'events: find a blocked visit by address');
+  // pages handed in: the result column gets the room (0.5.59: it was squeezed to one word per line by a long address)
+  await page.goto(base + '/intel', { waitUntil: 'networkidle' });
+  {
+    const cell = page.locator('td.c-fill:has(.subfound)').first();
+    const w = await cell.evaluate((el) => el.getBoundingClientRect().width);
+    ok(w >= 220, 'intel: the result of a page handed in is wide enough (' + Math.round(w) + 'px)');
+    ok(await page.locator('td.c-fill .subfound').count() === 4, 'intel: the same flaw in three applications is one line');
+  }
   // threat intelligence: a threat opens under its row
   await page.goto(base + '/intel', { waitUntil: 'networkidle' });
-  await page.locator('#intel-threats tbody tr, .datatable tbody tr').first().click();
+  // (the threats table is the first one whose rows open: the pages handed in come before it)
+  await page.locator('tbody tr.clickable').first().click();
   ok(await page.locator('tr.dt-expand .thd').count() === 1, 'intel: threat details open under the row');
   // a long reference address must not widen the table (it did: the panels sat off to the right on a laptop)
   for (const w of [1360, 1024]) {

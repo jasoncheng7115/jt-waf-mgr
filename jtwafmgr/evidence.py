@@ -685,7 +685,8 @@ class Evidence:
 
     def collect_samples(self, per_host=8, seconds=600):
         """Successful GET paths per site (query strings dropped) become regression samples, ranked by
-        the number of distinct sources (internal ones first; at least MIN_SAMPLE_SOURCES). Never from
+        the number of distinct sources (internal ones first; at least MIN_SAMPLE_SOURCES). A path no outside
+        source was answered on is kept as 'auto-lan': the sandbox sends it from inside. Never from
         catch-all sites, known scanners, or paths that had WAF events: what an attacker requested
         often must not turn into a "this must keep working" sample."""
         catch_all = set(x.lower() for x in self.cfg['evidence']['catch_all_hosts'])
@@ -711,8 +712,10 @@ class Evidence:
                 continue
             e = seen[host].get(path)
             if e is None:
-                e = seen[host][path] = [set(), set(), 0]
+                e = seen[host][path] = [set(), set(), 0, False]
             e[2] += 1
+            if kind == 'external':
+                e[3] = True
             if len(e[0]) < _SAMPLE_IP_CAP:
                 e[0].add(ip)
             if kind == 'internal' and len(e[1]) < _SAMPLE_IP_CAP:
@@ -725,13 +728,16 @@ class Evidence:
                 cands = [(p, e) for p, e in cands if e[1]]     # internal users exist: only what they use
             cands.sort(key=lambda x: (-len(x[1][1]), -len(x[1][0]), -x[1][2], x[0]))
             if cands:
-                chosen[host] = [p for p, _ in cands[:per_host]]
+                # 0.5.59: a path only inside users were answered on is replayed from inside: an outside request for it
+                # (a document server's /hosting/discovery, which nginx refuses from outside) proves nothing, and an
+                # outside-only block of it is no regression
+                chosen[host] = [(p, 'auto' if e[3] else 'auto-lan') for p, e in cands[:per_host]]
         added = 0
         t = util.now()
         with self.db.tx() as c:
             c.execute('DELETE FROM regression_samples WHERE pinned=0')
             for host, paths in chosen.items():
-                for path in paths:
+                for path, src in paths:
                     added += c.execute('INSERT OR IGNORE INTO regression_samples(host, method, path, source, added_at) '
-                                       "VALUES (?, 'GET', ?, 'auto', ?)", (host, path, t)).rowcount
+                                       "VALUES (?, 'GET', ?, ?, ?)", (host, path, src, t)).rowcount
         return {'hosts': len(chosen), 'samples': added}

@@ -340,6 +340,9 @@ span.rid:not(.fv):not(.more) { margin-right: 20px; }
 .tablewrap td.c-fill > * { min-width: 220px; }
 /* site names and host patterns: at most about 280px, longer ones wrap */
 .tablewrap td.c-hosts { min-width: 11em; max-width: 280px; }
+.tablewrap td.c-subsrc { max-width: 22rem; }
+.tablewrap td.c-subsrc .breakall { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subfound { line-height: 1.5; }
 .tablewrap td.c-hosts > .muted { white-space: nowrap; }
 /* a long nginx line (location pattern, if condition): wraps inside its column instead of running past it */
 .wrapline { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }

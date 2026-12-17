@@ -255,6 +255,11 @@ _rid = app.db.x("INSERT INTO intel_runs(node_id, started_at, finished_at, trigge
 for t in _th:
     app.db.x('INSERT INTO intel_threats(cve, product, first_seen, last_seen, last_run, affected, exploited, severity, details) VALUES (?,?,?,?,?,?,?,?,?)',
              (t['id'], t['product'], now - 5100, now - 5100, _rid, t['affected'], 1 if t['exploited'] else 0, t['severity'], json.dumps(t)))
+# a page handed in that found the same flaws in several applications (0.5.59: the result column must not be squeezed)
+_sub_threats = ['CVE-2099-41%03d %s' % (i, p) for i in range(1, 5) for p in ('LibreNMS / Observium', 'Nextcloud', 'Z-Push')]
+app.db.x("INSERT INTO intel_submissions(created_at, created_by, url, text, state, run_id, result, error, done_at) VALUES (?,?,?,?,?,?,?,?,?)",
+         (now - 4000, 'admin', 'https://www.example.com/news/2099/security-release-announcement-for-all-supported-branches', '',
+          'done', _rid, json.dumps({'threats': _sub_threats, 'announcements': ['PHP']}), '', now - 3800))
 # CrowdSec Hub rules (synthetic files in the hub's format): one to propose for Keycloak, one in use on Nextcloud whose
 # upstream file changed since, one that does not convert, one without a usable test
 from jtwafmgr import hub as _hub, rulegen as _rg  # noqa: E402

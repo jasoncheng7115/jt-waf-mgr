@@ -206,6 +206,16 @@ class TestRegressionSamples(Base):
         # app has internal users: only what they use; blog has none: distinct external sources suffice
         self.assertEqual(self.samples(), [('app.example.com', '/portal'), ('blog.example.com', '/about')])
 
+    def test_a_path_only_inside_users_had_is_kept_as_inside(self):
+        # a document server's /hosting/discovery: only the mail servers fetch it, nginx refuses it from outside
+        # (0.5.59: replayed from outside it failed an outside-only block of it, changes #180, #181)
+        self.logs([line('/hosting/discovery', ip='192.168.77.%d' % i) for i in range(1, 4)]
+                  + [line('/browser/x/cool.html', ip='192.168.77.%d' % i) for i in range(1, 4)]
+                  + [line('/browser/x/cool.html', ip='203.0.113.%d' % i) for i in range(1, 4)])
+        self.ev.collect_samples()
+        got = {r['path']: r['source'] for r in self.db.q('SELECT path, source FROM regression_samples')}
+        self.assertEqual(got, {'/hosting/discovery': 'auto-lan', '/browser/x/cool.html': 'auto'})
+
 
 def util_networks(nets):
     import ipaddress

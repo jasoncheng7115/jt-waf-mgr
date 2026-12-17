@@ -74,6 +74,21 @@ class TestAnnouncements(Base):
         self.assertEqual(len(intel.rechecks_due(self.app.cfg, due, mark=True)), 1)
         self.assertEqual(intel.rechecks_due(self.app.cfg, due + 60), [])               # one search covers it
 
+    def test_release_news_after_the_search_queues_nothing(self):
+        # 0.5.59: the search after the release saw "8.5.14 Released!" (same time) and queued a re-check due at once:
+        # one whole run after another until 12 hours after the release
+        anns = intel.clean_announcements({'announcements': [PHP_NOTICE]}, software.confirmed(self.app.db))
+        at = anns[0]['at']
+        intel.announce(self.app, 7, anns, at - 3600, log=lambda m: None)
+        due = at + intel.RECHECK_AFTER
+        self.assertEqual(len(intel.rechecks_due(self.app.cfg, due, mark=True)), 1)    # the search after the release
+        out = [dict(anns[0], title='PHP 8.5.14 Released!')]
+        intel.announce(self.app, 8, out, due + 1800, log=lambda m: None)              # it sees the release news
+        self.assertEqual(intel.rechecks_due(self.app.cfg, due + 1860), [])
+        self.assertEqual(len(intel._read_rechecks(self.app.cfg)), 1)                  # the searched one is kept
+        intel.announce(self.app, 9, out, at + 8 * 86400, log=lambda m: None)           # long out: no notice, and
+        self.assertEqual(intel.rechecks_due(self.app.cfg, at + 8 * 86400), [])        # nothing new to search
+
     def test_no_time_or_long_out_is_no_notice(self):
         # 0.5.9: the model offered releases already installed here (nginx 1.30.7, ModSecurity 3.0.17), without a time
         anns = intel.clean_announcements({'announcements': [dict(PHP_NOTICE, release_at=''),
