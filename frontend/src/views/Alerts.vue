@@ -199,7 +199,7 @@ function reasonText(r) {
   if (d.msg === 'intel_release') {
     // an announced security release (0.5.8): words from the vendor's page, shown as text
     const ids = (d.ids || []).map(String).slice(0, 10)
-    return t('alerts.intel_release', { product: String(d.product || ''), at: d.release_at ? fmtShortTime(d.release_at) : '-',
+    return t('alerts.intel_release', { product: String(d.product || ''), at: !d.release_at ? '-' : String(d.release_at).length === 10 ? d.release_at : fmtShortTime(d.release_at),   // a day alone is not a time
       ids: ids.length ? ' (' + ids.join(', ') + ')' : '', title: String(d.title || d.summary || ''), products: String(d.products || ''),
       mit: d.mitigation ? t('alerts.intel_release_mit', { m: String(d.mitigation) }) : '' })
   }

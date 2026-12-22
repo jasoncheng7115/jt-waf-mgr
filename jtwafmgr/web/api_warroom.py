@@ -252,8 +252,26 @@ def ops(app, req):
         threats = intel.threats(app.db, limit=500)
     except Exception:          # noqa: BLE001 -- intel tables missing on an old database: the card stays empty
         threats = []
-    open_t = [t for t in threats if t.get('status') == 'open']
-    lr = app.db.one('SELECT * FROM intel_runs ORDER BY id DESC LIMIT 1') if threats is not None else None
+    # one CVE in several products (or on several lines of the software list) is one threat on the wall (0.5.60)
+    by = {}
+    for t in threats:
+        if t.get('status') != 'open':
+            continue
+        x = by.setdefault(t['id'], {'id': t['id'], 'products': [], 'severity': t.get('severity'), 'affected': [],
+                                    'exploited': False, 'unpatched': False})
+        x['products'] += [t['product']] if t['product'] not in x['products'] else []
+        x['affected'].append(t.get('affected'))
+        x['exploited'] = x['exploited'] or bool(t.get('exploited'))
+        x['unpatched'] = x['unpatched'] or intel.patch_rule(app.db, t['threat_id']) is None
+    open_t = []
+    for x in by.values():
+        found = x.pop('affected')
+        aff = next((a for a in ('yes', 'unknown') if a in found), 'no')
+        open_t.append(dict(x, affected=aff, product=', '.join(x.pop('products')), patched=not x.pop('unpatched')))
+    rank = {'critical': 0, 'high': 1, 'medium': 2, 'low': 3}
+    # what still needs somebody first: exploited and without a rule in force
+    open_t.sort(key=lambda x: (not x['exploited'] or x['patched'], not x['exploited'], x['patched'], rank.get(x['severity'], 4)))
+    lr = intel.last_search(app.db)
     sw = app.db.one('SELECT SUM(confirmed=1) c, SUM(confirmed=0) u FROM software')
     alerts_open = [{'id': a['id'], 'kind': a['kind'], 'severity': a['severity'], 'created_at': util.iso(a['created_at'])}
                    for a in app.db.q("SELECT id, kind, severity, created_at FROM alerts WHERE state='open' ORDER BY id DESC LIMIT 20")]
@@ -277,11 +295,11 @@ def ops(app, req):
                   'last_run_at': util.iso(lr['finished_at'] or lr['started_at']) if lr else None,
                   'open': len(open_t), 'affected': sum(1 for t in open_t if t.get('affected') == 'yes'),
                   'unknown': sum(1 for t in open_t if t.get('affected') == 'unknown'),
-                  'exploited': sum(1 for t in open_t if t.get('exploited')),
-                  'patched_by_rule': sum(1 for t in open_t if t.get('patch_change_id')),
+                  'exploited': sum(1 for t in open_t if t['exploited']),
+                  'exploited_unpatched': sum(1 for t in open_t if t['exploited'] and not t['patched']),
+                  'patched_by_rule': sum(1 for t in open_t if t['patched']),
                   'software_confirmed': (sw['c'] or 0) if sw else 0, 'software_unconfirmed': (sw['u'] or 0) if sw else 0,
-                  'top': [{'id': t['id'], 'product': t['product'], 'severity': t.get('severity'), 'affected': t.get('affected'),
-                           'exploited': bool(t.get('exploited'))} for t in open_t[:5]]},
+                  'top': [{k: t[k] for k in ('id', 'product', 'severity', 'affected', 'exploited', 'patched')} for t in open_t[:5]]},
         'alerts': alerts_open,
         'changes': {'checking': chg(('checking', 'approved', 'applying')), 'pending': chg('pending_approval'),
                     'applied': chg('applied', now - 86400)}})

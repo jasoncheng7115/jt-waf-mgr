@@ -91,11 +91,11 @@
             <template v-if="!sec.exact"> {{ t('ngup.sec.distro') }}</template></p>
           <ul class="plainlist secissues">
             <li v-for="(i, n) in secSorted" :key="n">
-              <span><span class="badge" :class="i.in_use ? (['major', 'high', 'critical'].includes(i.severity) ? 'b-blocked' : 'b-warn') : i.backported ? 'b-ok' : 'b-logged'">{{ i.in_use ? t('ngup.sec.in_use') : i.backported ? t('ngup.sec.backported') : t('ngup.sec.unused') }}</span></span>
+              <span><span class="badge" :class="i.in_use ? ((i.major ?? ['major', 'high', 'critical'].includes(i.severity)) ? 'b-blocked' : 'b-warn') : i.backported ? 'b-ok' : 'b-logged'">{{ i.in_use ? t('ngup.sec.in_use') : i.backported ? t('ngup.sec.backported') : t('ngup.sec.unused') }}</span></span>
               <span class="si-title">{{ safeText(i.title, 200) }}</span>
               <span class="muted small">{{ i.severity ? safeText(i.severity, 20) : '' }}</span>
               <span class="mono small">{{ (i.cves || []).map((x) => safeText(x, 30)).join(', ') }}</span>
-              <span class="muted small">{{ i.feature ? t('ngup.sec.feature', { f: i.feature }) : '' }}</span>
+              <span class="muted small">{{ i.feature ? t('ngup.sec.feature', { f: i.feature.replaceAll('+', ' + ') }) : '' }}</span>
             </li>
           </ul>
         </template>

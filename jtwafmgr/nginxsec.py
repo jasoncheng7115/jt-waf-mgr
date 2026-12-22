@@ -28,13 +28,25 @@ MAX_ADVISORIES = 400
 CVE_RE = re.compile(r'CVE-(?:CVE-)?(\d{4}-\d{4,7})')
 _VER = re.compile(r'\d+\.\d+(?:\.\d+)?')
 
-# advisory title -> the configuration feature it needs (None: any nginx serving HTTP)
+# advisory title -> the configuration feature it needs (None: any nginx serving HTTP). The first match counts: the
+# special case before the general one. A name with "+" needs every part of it.
 def _word(w):
     # a word of its own, also inside a module name (ngx_http_mp4_module): letters and digits around it end it
     return r'(?<![a-z0-9])' + w + r'(?![a-z0-9])'
 
 
 FEATURES = (
+    (re.compile(_word('windows'), re.I), 'windows'),
+    # 0.5.60: these read as "any nginx" before, and a flaw in something this configuration never uses counted as in use
+    (re.compile(r'underscores_in_headers', re.I), 'underscores_in_headers'),
+    (re.compile(r'\$(?:document|realpath)_root', re.I), 'document_root'),
+    (re.compile(r'early[_ ]data|' + _word('0-rtt'), re.I), 'ssl_early_data'),
+    (re.compile(r'http/3.*' + _word('ocsp'), re.I), 'http3+ocsp'),
+    (re.compile(_word('resolver') + r'.*' + _word('ocsp'), re.I), 'resolver+ocsp'),
+    (re.compile(_word('ocsp') + r'.*' + _word('stream'), re.I), 'stream+ocsp'),
+    (re.compile(_word('cram-md5') + '|' + _word('apop') + '|auth_http|' + _word('xclient') + '|' + _word('starttls'), re.I), 'mail'),
+    (re.compile(r'ngx_http_v3_module', re.I), 'http3'),
+    (re.compile(r'proxy_v2|' + _word('grpc') + r'|http/2.*proxy_module', re.I), 'http2_upstream'),
     (re.compile(r'http/2|' + _word('spdy'), re.I), 'http2'),
     (re.compile(r'http/3|' + _word('quic'), re.I), 'http3'),
     (re.compile(_word('resolver'), re.I), 'resolver'),
@@ -47,6 +59,13 @@ FEATURES = (
     (re.compile(r'session[ _]ticket', re.I), 'ssl_session_ticket_key'),
     (re.compile(_word('mp4'), re.I), 'mp4'),
     (re.compile(_word('dav') + '|webdav', re.I), 'dav'),
+    (re.compile(_word('aio') + '|asynchronous file', re.I), 'aio'),
+    (re.compile(_word('map') + r'.*' + _word('regex'), re.I), 'map_regex'),
+    (re.compile(_word('slice'), re.I), 'slice'),
+    (re.compile(_word('charset'), re.I), 'charset'),
+    (re.compile(_word('scgi') + '|' + _word('uwsgi'), re.I), 'scgi_uwsgi'),
+    (re.compile(r'rewrite_module', re.I), 'rewrite'),
+    (re.compile(_word('ocsp'), re.I), 'ocsp'),
 )
 
 
@@ -139,7 +158,8 @@ def upstream(version):
 
 
 def features(cfg, conf=None):
-    """The features of this nginx configuration the advisories are about: {name: True}."""
+    """The features of this nginx configuration the advisories are about: {name: True}. A variable's value is not
+    known: "http2 $x" does not exist in nginx, "proxy_pass $x" and "aio $x" count as used."""
     from .nginxconf import NginxConfig, walk
     try:
         conf = conf or NginxConfig(cfg['paths']['nginx_conf'])
@@ -175,6 +195,26 @@ def features(cfg, conf=None):
             out['dav'] = True
         if top == 'stream' and n == 'ssl_verify_client':
             out['stream'] = True
+        if n in ('underscores_in_headers', 'ssl_early_data') and args[:1] == ['on']:
+            out[n] = True
+        if any(v in a.replace('{', '').replace('}', '') for a in args for v in ('$document_root', '$realpath_root')):
+            out['document_root'] = True
+        if n in ('ssl_stapling', 'ssl_ocsp') and args[:1] not in ([], ['off']):
+            out['ocsp'] = True
+        if n == 'grpc_pass' or n == 'proxy_http_version' and args[:1] in (['2'], ['2.0']):
+            out['http2_upstream'] = True
+        if n == 'aio' and args[:1] not in ([], ['off']):
+            out['aio'] = True
+        if ctx and ctx[-1].split(' ')[0] == 'map' and n.startswith('~'):
+            out['map_regex'] = True
+        if n == 'slice' and args[:1] not in ([], ['0']):
+            out['slice'] = True
+        if n in ('charset', 'source_charset', 'charset_map') and args[:1] not in ([], ['off']):
+            out['charset'] = True
+        if n in ('scgi_pass', 'uwsgi_pass'):
+            out['scgi_uwsgi'] = True
+        if n in ('rewrite', 'set', 'if', 'return'):
+            out['rewrite'] = True
     return out
 
 
@@ -183,6 +223,42 @@ def feature_of(adv):
         if rx.search(adv.get('title') or ''):
             return name
     return None
+
+
+def _uses(feats, name):
+    return all(feats.get(x) for x in name.split('+'))
+
+
+def never_fixed(adv):
+    """0.5.60: an advisory for every version that no version fixes (CVE-2009-4487, terminal escapes in the error log):
+    nginx does not consider it a flaw, and no update helps. (The page said "Severity: none" for it, and in 2026-12 it
+    stopped giving severities.)"""
+    return ((adv.get('severity') or '').strip().lower() == 'none' or
+            [x.lower() for x in adv.get('not_vulnerable') or []] == ['none'] and
+            any(x.lower() in ('all', 'all versions') for x in adv.get('vulnerable') or []))
+
+
+def nvd_severities(cfg, db=None):
+    """{CVE: (severity, whether it is more than an outage)} by NVD: what threat intelligence read already (nothing is
+    asked here). nginx.org's page no longer says how severe an advisory is; a model's guess is not used, because a
+    severe one switches HTTP/2 or HTTP/3 off."""
+    from . import nvd
+    found = {}
+    try:
+        with open(nvd.cache_path(cfg), encoding='utf-8') as fh:
+            found = {k: v.get('info') for k, v in json.load(fh).items() if isinstance(v, dict)}
+    except (OSError, ValueError, AttributeError):
+        pass
+    for r in db.q("SELECT cve, details FROM intel_threats WHERE lower(product) LIKE '%nginx%'") if db is not None else ():
+        try:
+            found[r['cve']] = found.get(r['cve']) or json.loads(r['details'] or '{}').get('nvd')
+        except (ValueError, AttributeError):
+            continue
+    out = {}
+    for c, i in found.items():
+        if isinstance(i, dict) and i.get('severity') in ('critical', 'high', 'medium', 'low'):
+            out[c] = (i['severity'], not re.search(r'/V?C:N/V?I:N/', str(i.get('vector') or '')))
+    return out
 
 
 OFFLINE = False                 # the tests set it: nginx.org is never asked from a test (they also run on production)
@@ -224,9 +300,11 @@ def load(cfg):
         return []
 
 
-def assess(cfg, installed, candidate=None, advs=None, feats=None, distro=None):
+def assess(cfg, installed, candidate=None, advs=None, feats=None, distro=None, nvd=None):
     """The advisories the installed nginx is vulnerable to: {'version', 'exact', 'issues': [...], 'fixed_by_candidate',
     'major_in_use'}; each issue {'title', 'severity', 'cves', 'feature', 'in_use', 'backported', 'fixed_in', 'advisory'}.
+    nvd: nvd_severities(), for an advisory the page gives no severity; 'major' is nginx's own "major", or NVD's critical
+    or high when more than an outage (nginx calls a denial of service "medium" or "low").
     distro(cve): a distribution package's own word on a CVE ('fixed' ...; default: its installed change log)."""
     advs = load(cfg) if advs is None else advs
     ver, exact = upstream(installed)
@@ -235,32 +313,37 @@ def assess(cfg, installed, candidate=None, advs=None, feats=None, distro=None):
     if distro is None and not exact:
         from . import distropkg
         distro = lambda cve: (distropkg.check('nginx', installed, cve) or {}).get('result')   # noqa: E731
+    nvd = nvd_severities(cfg) if nvd is None else nvd
     issues = []
     for a in advs:
-        if not ver or is_vulnerable(ver, a) is not True:
+        if not ver or never_fixed(a) or is_vulnerable(ver, a) is not True:
             continue
-        if (a.get('severity') or '').strip().lower() == 'none':
-            continue            # 0.4.99: nginx.org's "Severity: none" (CVE-2009-4487, every version): no flaw to fix
         f = feature_of(a)
         cves = a.get('cves') or []
+        sev = a.get('severity') or ''
+        major = sev in ('major', 'high', 'critical')
+        rated = [nvd[c] for c in cves if c in nvd] if not sev else []
+        if rated:
+            sev = min((s for s, _ in rated), key=('critical', 'high', 'medium', 'low').index)
+            major = any(s == 'critical' or s == 'high' and more for s, more in rated)
         # 0.5.12: a distribution's nginx (Ubuntu's 1.28.3-2ubuntu1.12) whose installed change log lists the fix for
         # every CVE of the advisory: fixed here, whatever the upstream version says
         back = not exact and bool(cves) and distro is not None and all(distro(c) == 'fixed' for c in cves)
-        issues.append({'title': a['title'], 'severity': a.get('severity') or '', 'cves': cves,
-                       'feature': f, 'in_use': not back and (True if f is None else bool(feats.get(f))), 'backported': back,
+        issues.append({'title': a['title'], 'severity': sev, 'major': major, 'cves': cves,
+                       'feature': f, 'in_use': not back and (True if f is None else _uses(feats, f)), 'backported': back,
                        'fixed_in': [n for n in a.get('not_vulnerable') or []][:4], 'advisory': a.get('advisory') or '',
                        'candidate_fixes': bool(cand) and is_vulnerable(cand, a) is False})
     open_ = [i for i in issues if not i['backported']]
     return {'version': ver, 'exact': exact, 'issues': issues,
             'fixed_by_candidate': bool(open_) and all(i['candidate_fixes'] for i in open_),
-            'major_in_use': any(i['severity'] in ('major', 'high', 'critical') and i['in_use'] for i in issues)}
+            'major_in_use': any(i['major'] and i['in_use'] for i in issues)}
 
 
 def raise_alerts(app, st, log=print, feats=None):
     """One alert for the installed version's open advisories (none while it is vulnerable to nothing in use). Returns
     the assessment."""
     from . import alerts
-    a = assess(app.cfg, st.get('installed'), st.get('candidate'), feats=feats)
+    a = assess(app.cfg, st.get('installed'), st.get('candidate'), feats=feats, nvd=nvd_severities(app.cfg, app.db))
     used = [i for i in a['issues'] if i['in_use']]
     if not used:
         return a
@@ -308,7 +391,7 @@ def backend_alerts(app, log=print, advs=None):
         ver, _ = upstream(r['version'])
         if not ver or not advs:
             continue
-        issues = [a for a in advs if (a.get('severity') or '').strip().lower() != 'none' and is_vulnerable(ver, a) is True]
+        issues = [a for a in advs if not never_fixed(a) and is_vulnerable(ver, a) is True]
         if not issues:
             continue
         cves = sorted({c for a in issues for c in a.get('cves') or []})

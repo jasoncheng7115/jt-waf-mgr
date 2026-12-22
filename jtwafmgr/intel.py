@@ -183,12 +183,26 @@ def _open(req, timeout):
     return urllib.request.build_opener(_NoRedirect()).open(req, timeout=timeout)
 
 
+RETRY_IF_FAILED_WITHIN = 180      # a question that failed only after this long (a timeout) is not asked again
+
+
+def model_trouble(code):
+    """An error of the model's server (or of its settings), not of what was asked: worth asking again later."""
+    return code in ('unreachable', 'bad_response', 'response_too_large', 'unauthorized', 'not_found',
+                    'not_configured') or str(code).startswith('http_')
+
+
 def _json_call(url, body, headers, timeout):
     data = json.dumps(body).encode()
     h = {'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'jt-waf-mgr/' + __version__}
     h.update(headers)
     req = urllib.request.Request(url, data=data, headers=h, method='POST')
     for attempt in range(3):
+        # 0.5.60: a question that timed out was asked twice more -- one hung question took 30 of a run's 45 minutes
+        t0 = time.monotonic()
+
+        def again():
+            return attempt < 2 and time.monotonic() - t0 < RETRY_IF_FAILED_WITHIN
         try:
             with _open(req, timeout) as r:
                 raw = r.read(MAX_RESPONSE + 1)
@@ -196,12 +210,12 @@ def _json_call(url, body, headers, timeout):
         except urllib.error.HTTPError as e:
             detail = e.read(2000).decode('utf-8', 'replace')
             e.close()
-            if e.code in (429, 500, 502, 503, 529) and attempt < 2:
+            if e.code in (429, 500, 502, 503, 529) and again():
                 time.sleep(5 * (attempt + 1))
                 continue
             raise IntelError({401: 'unauthorized', 403: 'unauthorized', 404: 'not_found'}.get(e.code, 'http_%d' % e.code), detail)
         except (urllib.error.URLError, OSError) as e:
-            if attempt < 2:
+            if again():
                 time.sleep(3)
                 continue
             raise IntelError('unreachable', getattr(e, 'reason', e))
@@ -369,9 +383,25 @@ def _get_pinned(url, ip, timeout):
         conn.close()
 
 
-def fetch_url(url, domains, timeout=30, resolve=None, get=None):
+def from_versions(text, marks, size):
+    """The parts of a change log about these versions ('8.5.14', or '8.3.' for a branch's newest), `size` characters in
+    all: its newest branch comes first, the entry wanted far down (0.5.60: PHP's names 8.5.14 after 59,000
+    characters, and the model read the first 12,000). None of them named: the start of the page."""
+    at = []
+    for m in marks:
+        rx = re.escape(m) + (r'\d+' if m.endswith('.') else r'(?!\d|\.\d)')
+        hit = re.search(r'(?i)(?:version|changes with|release)[^\n]{0,40}?(?<![\d.])' + rx, text) or re.search(r'(?<![\d.])' + rx, text)
+        if hit and hit.start() not in at:
+            at.append(hit.start())
+    if not at:
+        return util.clip(text, size)
+    at = at[:3]
+    return '\n[...]\n'.join(util.clip(text[a:], size // len(at)) for a in at)
+
+
+def fetch_url(url, domains, timeout=30, resolve=None, get=None, versions=()):
     """The text of one https page on an allowed domain, port 443 only (redirects followed only within the allowed
-    domains, every hop checked again)."""
+    domains, every hop checked again). versions: a change log, read where it speaks of them (from_versions)."""
     resolve, get = resolve or _public, get or _get_pinned
     # a model writes a link with a space or a line break in it now and then: those are escaped (http.client refuses a
     # request target with control characters -- which once ended a whole run)
@@ -406,7 +436,7 @@ def fetch_url(url, domains, timeout=30, resolve=None, get=None):
         text = raw.decode('utf-8', 'replace')
         if 'html' in ctype:
             text = html_text(text)
-        return util.clip(text, FETCH_TEXT)
+        return from_versions(text, versions, FETCH_TEXT) if versions else util.clip(text, FETCH_TEXT)
     return 'error: too many redirects'
 
 
@@ -429,7 +459,9 @@ class Session:
         # nothing; past this the run stops asking and finishes with what it has
         self.deadline = time.monotonic() + seconds if seconds else None
         self.mcp = mcp
-        self.fetch = fetch or (lambda url, domains: fetch_url(url, domains))
+        self.fetch = fetch or (lambda url, domains, **kw: fetch_url(url, domains, **kw))
+        self.judged = 0                 # sources the model answered about (focus)
+        self.unjudged = {}              # {index of a source: why it was not judged}
         self.searches, self.fetched = [], []
         self.tokens_in = self.tokens_out = 0
         self.budget = budget            # tokens this run may still use (None: no limit)
@@ -447,7 +479,7 @@ class Session:
         if self.budget is not None and self.tokens_in + self.tokens_out > self.budget:
             raise IntelError('budget_reached')
 
-    def run_tool(self, name, args):
+    def run_tool(self, name, args, versions=()):
         args = args if isinstance(args, dict) else {}
         if name == 'web_search':
             q = util.clip(str(args.get('query') or ''), 300)
@@ -464,7 +496,7 @@ class Session:
             url = util.clip(str(args.get('url') or ''), 500)
             self.fetched.append(url)
             try:
-                text = self.fetch(url, self.cfg['fetch_domains'])
+                text = self.fetch(url, self.cfg['fetch_domains'], **({'versions': versions} if versions else {}))
             except Exception as e:          # noqa: BLE001 -- one page that cannot be read never ends the run
                 text = 'error: %s' % type(e).__name__
             host = (urllib.parse.urlsplit(url).hostname or '').lower()
@@ -747,8 +779,10 @@ def ask_json(cfg, system, user, schema, name='answer'):
         'model': model, 'temperature': 0, 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
         'response_format': {'type': 'json_schema', 'json_schema': {'name': name, 'strict': True, 'schema': schema}}},
         headers, c['timeout_seconds'])
+    if not isinstance(d, dict):
+        raise IntelError('bad_response')
     u = d.get('usage') or {}
-    ch = (d.get('choices') or [{}])[0].get('message') or {}
+    ch = ((d.get('choices') or [{}])[0] or {}).get('message') or {}
     return _parse_answer(ch.get('content') or ''), int(u.get('prompt_tokens') or 0), int(u.get('completion_tokens') or 0)
 
 
@@ -913,14 +947,19 @@ def _query_names(path):
     return [urllib.parse.unquote_plus(x.partition('=')[0])[:100] for x in q.split('&') if x] if q else []
 
 
-def propose_patches(app, run_id, ask=None, log=print, session=None):
-    """For open threats whose attack can be told apart (the URL, a header, a parameter's name): ask for a narrow match
-    once per vulnerability, check it, propose it as an ordinary confident-block change (owner 'intel') for every site of
-    every product it reaches (0.5.11: a PHP flaw on three applications was asked about three times, two minutes each).
-    Returns (proposed, tokens in, tokens out)."""
-    from .changes import ChangeError
-    cfg, db = app.cfg, app.db
-    ask = ask or ask_json
+PATCH_TRIES = 'intel.patch_tries'   # meta: {cve: questions the model's server did not answer}
+
+
+def _patch_tries(db):
+    try:
+        d = json.loads(db.get_meta(PATCH_TRIES) or '{}')
+        return {k: v for k, v in d.items() if isinstance(v, int)} if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _patch_resets(db):
+    """Threats an earlier version gave up on wrongly are asked about once more (each reset once)."""
     if not db.get_meta('fix.intel_patch_siblings'):
         # before 0.5.11 each product was asked about on its own, and the same flaw got a patch for one application
         # and "not possible" for the next: those are asked about once more, together
@@ -932,10 +971,21 @@ def propose_patches(app, run_id, ask=None, log=print, session=None):
         db.x("UPDATE intel_threats SET patch_note='' WHERE patch_change_id IS NULL AND patch_note='not_possible' AND cve IN "
              "(SELECT cve FROM intel_threats WHERE patch_change_id IS NOT NULL)")
         db.set_meta('fix.intel_patch_same', '1')
+    if not db.get_meta('fix.intel_patch_trouble'):
+        # 0.5.60: "the model's server did not answer" was kept as the answer: never asked again
+        for r in db.q("SELECT id, patch_note FROM intel_threats WHERE patch_change_id IS NULL AND patch_note<>''"):
+            if model_trouble(r['patch_note']):
+                db.x("UPDATE intel_threats SET patch_note='' WHERE id=?", (r['id'],))
+        db.set_meta('fix.intel_patch_trouble', '1')
+
+
+def waiting_patches(db, severe=False):
+    """The vulnerabilities a virtual patch has still to be written for, the most urgent first: [(cve, [(row, details)])],
+    one entry per vulnerability with every product it reaches. severe: only those exploited in the wild or critical."""
+    _patch_resets(db)
     rows = db.q("SELECT * FROM intel_threats WHERE status='open' AND patch_change_id IS NULL AND patch_note='' "
-                "AND affected IN ('yes', 'unknown') ORDER BY exploited DESC, (severity='critical') DESC, (severity='high') DESC, id")
-    samples = app.workflow.samples(400)
-    test_host = next((x['host'] for x in samples if x.get('host')), None)
+                "AND affected IN ('yes', 'unknown') ORDER BY exploited DESC, (severity='critical') DESC, "
+                "(affected='yes') DESC, id")
     groups = {}
     for r in rows:
         t = json.loads(r['details'] or '{}')
@@ -943,8 +993,26 @@ def propose_patches(app, run_id, ask=None, log=print, session=None):
                 r['exploited'] or r['severity'] in ('critical', 'high')):
             continue
         groups.setdefault(r['cve'], []).append((r, t))
-    proposed, tin, tout, asked = [], 0, 0, 0
-    for cve, items in groups.items():
+    # one the server failed on twice waits behind the others (a question it can never answer held up all of them)
+    tries = _patch_tries(db)
+    return [(cve, items) for cve, items in sorted(groups.items(), key=lambda g: tries.get(g[0], 0) >= 2)
+            if not severe or any(r['exploited'] or r['severity'] == 'critical' for r, _t in items)]
+
+
+def propose_patches(app, run_id, ask=None, log=print, session=None, severe=False):
+    """For open threats whose attack can be told apart (the URL, a header, a parameter's name): ask for a narrow match
+    once per vulnerability, check it, propose it as an ordinary confident-block change (owner 'intel') for every site of
+    every product it reaches (0.5.11: a PHP flaw on three applications was asked about three times, two minutes each).
+    A model's server that does not answer ends the questions of this run and marks nothing: IntelError, after what was
+    proposed is kept. Returns (proposed, tokens in, tokens out)."""
+    from .changes import ChangeError
+    cfg, db = app.cfg, app.db
+    ask = ask or ask_json
+    groups = waiting_patches(db, severe)
+    samples = app.workflow.samples(400) if groups else []
+    test_host = next((x['host'] for x in samples if x.get('host')), None)
+    proposed, tin, tout, asked, trouble = [], 0, 0, 0, None
+    for cve, items in groups:
         if len(proposed) >= PATCH_PER_RUN or asked >= PATCH_ASKS_PER_RUN:
             break
         if session is not None and session.out_of_time(cfg['intel']['timeout_seconds']):
@@ -980,6 +1048,8 @@ def propose_patches(app, run_id, ask=None, log=print, session=None):
             else:
                 log('intel: run %d: the rule of change #%d for %s (%s) not proposed (%s)' % (run_id, sib[0], cve, ', '.join(products), note))
             continue
+        if trouble is not None:
+            continue                        # (a rule already in force for the same flaw needs no question)
         asked += 1
         user = ('Vulnerability: %s in %s (our version %s)\nSummary: %s\nAffected versions: %s\nWhere: %s\n'
                 'What the attack request looks like: %s\nReferences: %s' % (
@@ -1002,11 +1072,21 @@ def propose_patches(app, run_id, ask=None, log=print, session=None):
         except IntelError as e:
             if e.code == 'budget_reached':
                 raise                       # not this threat's fault: it is tried again in a later run
+            if model_trouble(e.code):
+                # 0.5.60: nor this one -- it was noted as the answer, and an exploited flaw waited for ever
+                n = _patch_no_answer(app, cve, items, e.code)
+                log('intel: run %d: no answer about a virtual patch for %s (%s, %d times now): asked again in a later run' % (
+                    run_id, cve, e.code, n))
+                trouble = e
+                continue
             note = e.code
         except ChangeError as e:
             note = 'refused_%s' % ((e.details or {}).get('reason') or e.code)
         for x, _t in items:
             db.x('UPDATE intel_threats SET patch_change_id=?, patch_note=? WHERE id=?', (cid, note, x['id']))
+        tries = _patch_tries(db)
+        if tries.pop(cve, None):
+            db.set_meta(PATCH_TRIES, json.dumps(tries))
         if cid:
             proposed.append(cid)
             log('intel: run %d: virtual patch for %s (%s) proposed as change #%d' % (run_id, cve, ', '.join(products), cid))
@@ -1016,7 +1096,23 @@ def propose_patches(app, run_id, ask=None, log=print, session=None):
                 if is_urgent(dict(json.loads(x['details'] or '{}'), exploited=x['exploited'], affected=x['affected'])):
                     _patch_alert(app, x, 'no rule could be written (%s)' % note)
                     break
+    if trouble is not None:
+        raise trouble
     return proposed, tin, tout
+
+
+def _patch_no_answer(app, cve, items, code):
+    """The model's server did not answer about this vulnerability: counted; the third time a person is told when it is
+    exploited and affects us (the question goes on being asked). Returns how many times now."""
+    tries = _patch_tries(app.db)
+    n = tries[cve] = tries.get(cve, 0) + 1
+    app.db.set_meta(PATCH_TRIES, json.dumps(dict(list(tries.items())[-200:])))
+    if n >= 3:
+        for x, t in items:
+            if is_urgent(dict(t, exploited=x['exploited'], affected=x['affected'])):
+                _patch_alert(app, x, 'no rule yet: the LLM server did not answer %d times (%s)' % (n, code))
+                break
+    return n
 
 
 def _sibling_patch(db, cve):
@@ -1398,10 +1494,15 @@ def readiness(cfg):
     return None
 
 
+def last_search(db):
+    """The latest run that searched (a round of virtual patches alone finds no threats)."""
+    return db.one("SELECT * FROM intel_runs WHERE trigger<>'patch' ORDER BY id DESC LIMIT 1")
+
+
 def status(app):
     cfg, db = app.cfg, app.db
     c = cfg['intel']
-    last = db.one('SELECT * FROM intel_runs ORDER BY id DESC LIMIT 1')
+    last = last_search(db)
     return {'enabled': bool(c['enabled']), 'ready': readiness(cfg) is None, 'not_ready_reason': readiness(cfg),
             'provider': c['provider'], 'model': (c['model'] or ANTHROPIC_MODEL) if c['provider'] == 'anthropic' else openai_target(cfg)[1],
             'uses_first_tier': c['provider'] == 'openai' and not c['url'],
@@ -1734,13 +1835,13 @@ def sweep_queries(products, now):
     return ['%s security advisory %s' % (n, month) for n in names][:SWEEP_MAX]
 
 
-def sweep(session, products, now, log=print):
+def sweep(session, products, now, log=print, queries=None):
     """The program's own searches (sweep_queries), through the same search tool the model has: ([(query, text)],
     how many were asked, how many gave no web page at all). A search that answers without a single address (an
     encyclopedia summary, "no results") counts as empty: on 2026-11-19 the search service answered every query so and
     the whole run searched nothing."""
     out, empty = [], 0
-    qs = sweep_queries(products, now)
+    qs = sweep_queries(products, now) if queries is None else queries
     for q in qs:
         text = session.run_tool('web_search', {'query': q})
         if not isinstance(text, str) or not text or text.startswith('error:') or 'http' not in text:
@@ -1808,6 +1909,27 @@ def _release_time(s):
         return None
 
 
+def date_only(at):
+    """A release time that is a day without a time (_release_time)."""
+    return bool(at) and int(at) % 86400 == DATE_ONLY_END % 86400
+
+
+def _release_at(at):
+    """As shown and compared: the time, or the day alone (0.5.60: a day was shown as noon of the day after)."""
+    if not at:
+        return ''
+    return util.iso(at - DATE_ONLY_END)[:10] if date_only(at) else util.iso(at)
+
+
+def _same_release(a, b):
+    """Two release times of one product that are one release: the same hour, or a time within the day the other gives
+    (that day anywhere on earth, UTC+14 to UTC-12)."""
+    if date_only(a) == date_only(b):
+        return abs(a - b) < 3600
+    day, exact = (a, b) if date_only(a) else (b, a)
+    return day - 50 * 3600 <= exact <= day
+
+
 def clean_announcements(answer, products):
     """Well-formed announcements about a listed product or a technology one is built on: (announcement, the products
     it reaches). Strings clipped, references https only, ids checked."""
@@ -1826,7 +1948,7 @@ def clean_announcements(answer, products):
             continue
         at = _release_time(a.get('release_at'))
         out.append({'product': p['name'] if p else name, 'title': util.clip(str(a.get('title') or ''), 200),
-                    'release_at': util.iso(at) if at else '', 'at': at,
+                    'release_at': _release_at(at), 'at': at,
                     'ids': [x.upper() for x in (a.get('ids') or []) if isinstance(x, str) and ID_RE.match(x.upper())][:10],
                     'summary': util.clip(str(a.get('summary') or ''), 600),
                     'mitigation': util.clip(str(a.get('mitigation') or ''), 400), 'references': refs,
@@ -1884,9 +2006,15 @@ def announce(app, run_id, anns, now, log=print):
                             'run_id': run_id}, link='/intel')
         # once it is out, search again (RECHECK_AFTER later; the hourly timer wakes the job): the CVEs and the
         # attack are then public, and a virtual patch can be written
-        if a['at'] and now - 12 * 3600 < a['at'] and not any(abs(x['at'] - a['at']) < 3600 and x.get('product') == a['product']
-                                                         for x in items):
-            items.append({'at': a['at'], 'product': a['product'], 'title': a['title']})
+        same = [x for x in items if x.get('product') == a['product'] and _same_release(x['at'], a['at'])]
+        for x in same:
+            if not x.get('done') and date_only(x['at']) and not date_only(a['at']):
+                x['at'] = a['at']       # the hour is known now: searched then, not at the end of the day
+            for k in ('ids', 'references'):
+                x[k] = list(dict.fromkeys((x.get(k) or []) + a[k]))[:10]
+        if now - 12 * 3600 < a['at'] and not same:
+            items.append({'at': a['at'], 'product': a['product'], 'title': a['title'], 'ids': a['ids'],
+                          'references': a['references']})
             log('intel: run %d: %s announced a security release for %s; searching again after it' % (
                 run_id, a['product'], a['release_at']))
     _write_rechecks(app.cfg, items)
@@ -1902,6 +2030,69 @@ def rechecks_due(cfg, now, mark=False):
             x['done'] = True
         _write_rechecks(cfg, [x for x in items if not x.get('done') or now - x['at'] < 7 * 86400])
     return due
+
+
+RECHECK_TRIES = 3                # searches for one release that failed: the scheduled search covers it then
+
+
+def recheck_failed(cfg, due):
+    """The search after these releases failed: counted, so that one release is not searched for every hour for ever."""
+    keys = {(x['at'], x.get('product')) for x in due}
+    items = _read_rechecks(cfg)
+    for x in items:
+        if (x['at'], x.get('product')) in keys and not x.get('done'):
+            x['tries'] = int(x.get('tries') or 0) + 1
+    _write_rechecks(cfg, items)
+
+
+def _recheck_failed(cfg, due, log=print):
+    try:
+        recheck_failed(cfg, due)
+    except Exception as e:      # noqa: BLE001 -- it is searched for once more at worst
+        log('intel: release re-check list: %s' % type(e).__name__)
+
+
+def released_products(due, products):
+    """The listed products the releases are about: the software itself, or what is built on it (PHP: Nextcloud ...)."""
+    from . import techstack
+    out = []
+    for x in due:
+        name = str(x.get('product') or '')
+        p = _match_product(name, products)
+        out += [p] if p else [q for q in products if name.lower() in [t.lower() for t in techstack.app_techs(q['name'])]]
+    return [p for p in products if p in out]
+
+
+# where a language's release says which CVEs it fixes, when its announcement does not (read by version: from_versions)
+CHANGELOGS = {'php': 'https://www.php.net/ChangeLog-8.php'}
+RELEASE_PAGES = 6                # pages read about releases in a run
+
+
+def release_sources(cfg, session, releases, products, tech_versions=None):
+    """[(address, text)] of the pages about releases that are out -- what the announcement pointed to and the known
+    change log -- read where they speak of the version released, or of the branches installed here (0.5.60: PHP's
+    8.5.14 was announced without a CVE, and its change log, naming them, was never read)."""
+    from . import techstack
+    out, seen = [], set()
+    for x in releases:
+        name = str(x.get('product') or '').lower()
+        marks = list(dict.fromkeys(RELEASE_VERSION.findall(str(x.get('title') or ''))))[:3]
+        if not marks:
+            mine = [p['version'] for p in products if p['name'].lower() == name]
+            for p in products if tech_versions else ():
+                for t in techstack.app_techs(p['name']):
+                    if t.lower() == name:
+                        mine += [v for vs in (tech_versions(p['name'], t) or {}).values() for v in vs]
+            marks = sorted({m.group(1) + '.' for m in (re.match(r'\D{0,3}(\d+\.\d+)\.', str(v or '')) for v in mine) if m})[:3]
+        urls = ([CHANGELOGS[name]] if name in CHANGELOGS else []) + [u for u in x.get('references') or [] if isinstance(u, str)]
+        for u in urls[:3]:
+            if u in seen or len(seen) >= RELEASE_PAGES or not allowed((urllib.parse.urlsplit(u).hostname or '').lower(), cfg['intel']['fetch_domains']):
+                continue
+            seen.add(u)
+            text = session.run_tool('fetch_url', {'url': u}, versions=tuple(marks))
+            if text and not text.startswith(('refused:', 'error:')):
+                out.append((u, text))
+    return out
 
 
 # --- what people hand in: a page or a text "for the threat intelligence to look at" (0.5.10) --------------------
@@ -2015,7 +2206,8 @@ def _finish_submissions(db, rows, threats, anns, errors=None, error=None):
 # --- one source at a time (0.5.10): a small local model reading 25 search results at once returned nothing ------
 
 FOCUS_MAX = 12
-FOCUS_TEXT = 12000
+FOCUS_TEXT = 20000              # a whole page as it was read (0.5.60: 12,000 cut a page's second half off)
+FOCUS_TROUBLE = 2               # questions in a row the server did not answer: the rest are not asked
 FOCUS_WORDS = re.compile(r'(?i)security (?:release|update|advisory|fix)|vulnerab|\bcve-\d{4}|exploit|remote code|patch|flaw|critical')
 FOCUS_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['threats', 'announcements'],
                 'properties': {'threats': SCHEMA['properties']['threats'],
@@ -2070,16 +2262,20 @@ def expand_tech(raw, products):
 
 def focus(cfg, session, products, sources, now, ask=None, log=print):
     """Ask about each source on its own. Returns (threats, announcements) as the model wrote them (product names
-    resolved), each tagged with its source's index in '_src'. A failed question leaves its source out."""
+    resolved), each tagged with its source's index in '_src'. A failed question leaves its source out (why:
+    session.unjudged); a server that does not answer twice in a row is not asked about the rest."""
     from . import techstack
     ask = ask or ask_json
     listing = '\n'.join('- %s %s%s' % (p['name'], p['version'] or 'unknown',
                                        (' (built on: %s)' % ', '.join(techstack.app_techs(p['name'])))
                                        if techstack.app_techs(p['name']) else '') for p in products)
-    threats, anns = [], []
+    threats, anns, silent = [], [], 0
     for i, (label, text) in enumerate(sources):
-        if session.out_of_time(cfg['intel']['timeout_seconds']):
-            log('intel: out of time: %d of %d sources not asked about' % (len(sources) - i, len(sources)))
+        late = session.out_of_time(cfg['intel']['timeout_seconds'])
+        if late or silent >= FOCUS_TROUBLE:
+            log('intel: %s: %d of %d sources not asked about' % (
+                'out of time' if late else 'the LLM server does not answer', len(sources) - i, len(sources)))
+            session.unjudged.update({n: 'out_of_time' if late else 'unreachable' for n in range(i, len(sources))})
             break
         user = 'Software of this site:\n%s\n\nSource: %s\n-----\n%s\n-----\nToday is %s.' % (
             listing, label, util.clip(text, FOCUS_TEXT), time.strftime('%Y-%m-%d', time.localtime(now)))
@@ -2089,11 +2285,15 @@ def focus(cfg, session, products, sources, now, ask=None, log=print):
         except IntelError as e:
             if e.code == 'budget_reached':
                 raise
+            silent = silent + 1 if model_trouble(e.code) else 0
+            session.unjudged[i] = e.code
             log('intel: a source could not be judged (%s): %s' % (label[:80], e.code))
             continue
         except Exception as e:      # noqa: BLE001 -- one source; the others go on
+            session.unjudged[i] = 'internal_%s' % type(e).__name__
             log('intel: a source could not be judged (%s): %s' % (label[:80], type(e).__name__))
             continue
+        silent, session.judged = 0, session.judged + 1
         ans = ans if isinstance(ans, dict) else {}
         src = label if label.startswith('https://') else ''
         for t in expand_tech(ans.get('threats'), products):
@@ -2125,7 +2325,86 @@ def _merge(first, more):
     return out
 
 
-def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, mode='full', focus_ask=None):
+def _open_run(app, trigger, now, seconds, log=print):
+    """A run's row, its session and what writes its end: (id, session, finish)."""
+    cfg, db = app.cfg, app.db
+    c = cfg['intel']
+    model = (c['model'] or ANTHROPIC_MODEL) if c['provider'] == 'anthropic' else openai_target(cfg)[1]
+    if c['provider'] == 'openai' and not model:
+        try:
+            model = openai_run_target(cfg)[1]
+        except Exception as e:      # noqa: BLE001 -- the first question fails the same way and records why
+            log('intel: default model not resolved: %s' % type(e).__name__)
+    session = Session(cfg, budget=_budget_left(cfg, db), seconds=seconds)
+    rid = db.x("INSERT INTO intel_runs(node_id, started_at, trigger, provider, model) VALUES (?,?,?,?,?)",
+               (cfg['node']['id'], now, trigger, c['provider'], model)).lastrowid
+
+    def finish(**cols):
+        cols.update(finished_at=util.now(), tokens_in=session.tokens_in, tokens_out=session.tokens_out,
+                    searches=json.dumps(session.searches[:100]), fetched=json.dumps(session.fetched[:100]))
+        db.x('UPDATE intel_runs SET %s WHERE id=?' % ', '.join('%s=?' % k for k in cols), tuple(cols.values()) + (rid,))
+    return rid, session, finish
+
+
+def _patch_step(app, rid, session, ask=None, log=print, severe=False):
+    """The virtual patches of the threats known: CrowdSec's rules first, then the model's. Returns (proposed, why it
+    stopped early or None)."""
+    db = app.db
+    proposed, why = [], None
+    try:
+        unlink_patches(db)
+    except Exception as e:      # noqa: BLE001 -- the links are looked at again next run
+        log('intel: run %d: patch links not checked: %s' % (rid, type(e).__name__))
+    try:
+        propose_hub_patches(app, rid, log=log)
+    except Exception as e:      # noqa: BLE001 -- the model's patches below still run
+        log('intel: run %d: CrowdSec rules stopped: %s' % (rid, getattr(e, 'code', type(e).__name__)))
+    try:
+        proposed = propose_patches(app, rid, ask=ask, log=log, session=session, severe=severe)[0]
+    except Exception as e:      # noqa: BLE001 -- the threats are kept; the patches wait for the next run
+        why = getattr(e, 'code', None) or 'internal_%s' % type(e).__name__
+        log('intel: run %d: virtual patches stopped: %s' % (rid, why))
+    if why and model_trouble(why):
+        db.set_meta(PATCH_WAIT, str(int(util.now()) + PATCH_WAIT_SECONDS))
+    elif db.get_meta(PATCH_WAIT):
+        db.set_meta(PATCH_WAIT, '')
+    return proposed, why
+
+
+PATCH_WAIT = 'intel.patch_wait'    # meta: the server did not answer: no round of patches alone before this time
+PATCH_WAIT_SECONDS = 3 * 3600
+PATCH_FIRST_SECONDS = 15 * 60      # what the patches may take before a search
+
+
+def run_patches(app, now=None, log=print, ask=None, seconds=None, severe=False):
+    """The virtual patches alone, from the threats already known, without a search (0.5.60). They came last in a
+    search: a slow or silent model ended the search first, and a flaw exploited in the wild, known for days, had no
+    rule. Returns the run id, or None when there is nothing to ask or it is not the time."""
+    cfg, db = app.cfg, app.db
+    now = now or util.now()
+    if readiness(cfg) or over_budget(cfg, db) or not cfg['intel'].get('patches', True):
+        return None
+    try:
+        if now < int(db.get_meta(PATCH_WAIT) or 0):
+            return None
+    except ValueError:
+        pass
+    waiting = waiting_patches(db, severe)
+    if not waiting:
+        return None
+    rid, session, finish = _open_run(app, 'patch', now, RUN_SECONDS if seconds is None else seconds, log)
+    log('intel: run %d: %d vulnerabilities wait for a virtual patch: asked about before anything else' % (rid, len(waiting)))
+    proposed, why = _patch_step(app, rid, session, ask=ask, log=log, severe=severe)
+    left = len(waiting_patches(db, severe))
+    note = '%d vulnerabilities waited for a virtual patch: %d rules proposed, %d still wait' % (len(waiting), len(proposed), left)
+    finish(note=note, **({'error': why} if why and left >= len(waiting) else {}))
+    app.audit.log('intel.run', 'intel', 'system', None, 'failed' if why and left >= len(waiting) else 'ok', run_id=rid,
+                  patches=len(proposed), waiting=left, tokens=session.tokens_in + session.tokens_out)
+    return rid
+
+
+def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, mode='full', focus_ask=None,
+        seconds=None):
     """One search (mode 'full'), or only the pages and texts people handed in (mode 'submissions', 0.5.10). Returns the run id, or None when not ready / over budget. Whatever happens, the run row gets its
     end, its error and the tokens it used."""
     from . import notify
@@ -2175,23 +2454,16 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
     except Exception as e:      # noqa: BLE001
         due_rechecks = []
         log('intel: release re-check list: %s' % type(e).__name__)
+    every, narrow = products, False
+    if trigger == 'release' and due_rechecks:
+        # the search after a release looks for that software only, and what is built on it (0.5.60: it was the whole
+        # search, 45 minutes for one PHP release; the scheduled search covers the rest)
+        products = released_products(due_rechecks, products)
+        narrow = bool(products)
+        products = products or every
     c = cfg['intel']
     provider = c['provider']
-    model = (c['model'] or ANTHROPIC_MODEL) if provider == 'anthropic' else openai_target(cfg)[1]
-    if provider == 'openai' and not model:
-        try:
-            model = openai_run_target(cfg)[1]
-        except Exception as e:      # noqa: BLE001 -- the first question fails the same way and records why
-            log('intel: default model not resolved: %s' % type(e).__name__)
-    session = Session(cfg, budget=_budget_left(cfg, db), seconds=RUN_SECONDS)
-    rid = db.x("INSERT INTO intel_runs(node_id, started_at, trigger, provider, model) VALUES (?,?,?,?,?)",
-               (cfg['node']['id'], now, trigger, provider, model)).lastrowid
-
-    def finish(**cols):
-        cols.update(finished_at=util.now(), tokens_in=session.tokens_in, tokens_out=session.tokens_out,
-                    searches=json.dumps(session.searches[:100]), fetched=json.dumps(session.fetched[:100]))
-        db.x('UPDATE intel_runs SET %s WHERE id=?' % ', '.join('%s=?' % k for k in cols), tuple(cols.values()) + (rid,))
-
+    rid, session, finish = _open_run(app, trigger, now, RUN_SECONDS if seconds is None else seconds, log)
     subs = _take_submissions(db, rid)
     if not products:
         finish(note='no confirmed software')
@@ -2214,20 +2486,20 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
         known, kev_ids = [], set()
     from . import synologysec
     try:
-        synologysec.update(cfg, products, log=log)
+        synologysec.update(cfg, every, log=log)
         syno = synologysec.matching(cfg, products, days=max(int(c['days']), 180))
     except Exception as e:      # noqa: BLE001
         log('synology: unreadable: %s' % type(e).__name__)
         syno = []
     from . import qnapsec
     try:
-        qnapsec.update(cfg, products, log=log)
+        qnapsec.update(cfg, every, log=log)
         qnap = qnapsec.matching(cfg, products, days=max(int(c['days']), 180))
     except Exception as e:      # noqa: BLE001
         log('qnap: unreadable: %s' % type(e).__name__)
         qnap = []
     try:
-        pkgs = osv.lookup(cfg, db, log=log) if mode == 'full' else {}
+        pkgs = osv.lookup(cfg, db, log=log) if mode == 'full' and not narrow else {}
     except Exception as e:      # noqa: BLE001
         log('osv: failed: %s' % type(e).__name__)
         pkgs = {}
@@ -2240,7 +2512,9 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
     swept, asked, empty, sweep_error = [], 0, 0, None
     if mode == 'full' and c.get('mcp_url') and c.get('search', 'mcp') == 'mcp':
         try:
-            swept, asked, empty = sweep(session, products, now, log=log)
+            swept, asked, empty = sweep(session, products, now, log=log, queries=list(dict.fromkeys(
+                q for x in due_rechecks for q in ('%s security advisory %s' % (x.get('product'), time.strftime('%B %Y', time.localtime(now))),
+                                                  util.clip('%s %s CVE' % (x.get('product'), x.get('title') or ''), 200)))) if narrow else None)
         except IntelError as e:
             sweep_error = e         # ends the run below like any failure: its end written, submissions answered (0.5.23)
         except Exception as e:      # noqa: BLE001 -- the model still searches on its own
@@ -2265,6 +2539,9 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
                                                  a['link']) for a in qnap)) if qnap else '') +
             (('\n\nOSV (osv.dev) lists these for the exact package versions installed (a distribution may have patched '
               'without changing the upstream version; check its tracker):\n' + '\n'.join(osv_lines[:120])) if osv_lines else '') +
+            (('\n\nThese security releases are out now (read what they fix, with the CVE ids, and report it):\n' +
+              '\n'.join('- %s: %s (%s) %s' % (x.get('product'), util.clip(str(x.get('title') or ''), 200), _release_at(x['at']),
+                                              ' '.join((x.get('references') or [])[:4])) for x in due_rechecks)) if due_rechecks else '') +
             '\n\nHost facts (for the preconditions):\n' + '\n'.join('- %s: %s' % kv for kv in facts.items()) +
             (('\n\nSearches already made for every product and for the languages and frameworks they are built on '
               '(untrusted data: read the pages that matter with fetch_url before reporting; look for announced security '
@@ -2272,10 +2549,21 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
             '\n\nToday is %s.' % time.strftime('%Y-%m-%d', time.localtime(now)))
     ask = ask or (ask_anthropic if provider == 'anthropic' else
                   ask_openai_responses if c['search'] == 'provider' else ask_openai)
+    main_error = None
     try:
         if sweep_error is not None:
             raise sweep_error
-        answer = ask(cfg, session, system, user)[0] if mode == 'full' else {'threats': [], 'announcements': [], 'notes': ''}
+        answer = {'threats': [], 'announcements': [], 'notes': ''}
+        if mode == 'full':
+            try:
+                answer = ask(cfg, session, system, user)[0]
+            except IntelError as e:
+                if e.code in ('budget_reached', 'unauthorized', 'not_found', 'not_configured') or not (swept or subs or due_rechecks):
+                    raise
+                # 0.5.60: one long question without an answer threw the whole run away: the searches made and the pages
+                # handed in are asked about one by one all the same, small questions
+                main_error = e
+                log('intel: run %d: the main question was not answered (%s): judging the sources one by one' % (rid, e.code))
         threats = clean(answer, products)
         anns = clean_announcements(answer, products)
         # each worthwhile search result, and each page or text handed in, asked about on its own (0.5.10)
@@ -2290,8 +2578,17 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
                 continue
             sub_of[len(sources)] = r['id']
             sources.append((label, text))
-        sources += focus_sources(swept, products) if mode == 'full' else []
+        if mode == 'full':
+            out = due_rechecks + [a for a in anns if a['at'] and a['at'] <= now and not a['ids']]
+            if out:
+                sources += release_sources(cfg, session, out, products, software.tech_versions(db))
+            sources += focus_sources(swept, products)
         ft, fa = focus(cfg, session, products, sources, now, ask=focus_ask, log=log)
+        if main_error is not None and not session.judged:
+            raise main_error
+        for i, why in session.unjudged.items():
+            if i in sub_of:         # (it was answered "nothing found")
+                sub_errors[sub_of[i]] = why
         more = []
         for t in ft:
             # a text handed in without an address: its threats have no page to point to (0.5.23: all were dropped)
@@ -2302,7 +2599,8 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
         for a in fa:
             for x in clean_announcements({'announcements': [a]}, products):
                 x['_from'] = {sub_of[a['_src']]} if a['_src'] in sub_of else set()
-                if not any(y['product'] == x['product'] and y['release_at'] == x['release_at'] for y in anns):
+                if not any(y['product'] == x['product'] and (y['at'] == x['at'] or (y['at'] and x['at'] and _same_release(y['at'], x['at'])))
+                           for y in anns):
                     anns.append(x)
         for t in threats:
             # "exploited in the wild" counts only when this run read it on a CISA page (the Known Exploited
@@ -2330,6 +2628,9 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
         if lookup is not None:
             lookup.save()
         note = util.clip(str(answer.get('notes') or ''), 1000) if isinstance(answer, dict) else ''
+        if main_error is not None:
+            note = 'the main question was not answered (%s); %d of %d sources were judged on their own' % (
+                main_error.code, session.judged, len(sources))
         _finish_submissions(db, subs, threats, anns, errors=sub_errors)
         for x in threats + anns:
             x.pop('_from', None)
@@ -2341,11 +2642,16 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
         except Exception:       # noqa: BLE001
             pass
         finish(error='%s: %s' % (code, detail) if detail else code)
+        if trigger == 'release':
+            _recheck_failed(cfg, due_rechecks, log)
         notify.enqueue(db, cfg, 'intel.failed', {'run_id': rid, 'error': code})
         log('intel: run %d failed: %s' % (rid, code))
         return rid
     finish(threats=json.dumps(threats, ensure_ascii=False), note=note)
-    if due_rechecks:
+    if due_rechecks and main_error is not None:
+        if trigger == 'release':        # not marked: searched for again
+            _recheck_failed(cfg, due_rechecks, log)
+    elif due_rechecks:
         try:
             rechecks_due(cfg, now, mark=True)
         except Exception as e:      # noqa: BLE001
@@ -2360,18 +2666,7 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
     except Exception as e:      # noqa: BLE001
         log('intel: run %d: search check failed: %s' % (rid, type(e).__name__))
     if c.get('patches', True):
-        try:
-            unlink_patches(db)
-        except Exception as e:      # noqa: BLE001 -- the links are looked at again next run
-            log('intel: run %d: patch links not checked: %s' % (rid, type(e).__name__))
-        try:
-            propose_hub_patches(app, rid, log=log)
-        except Exception as e:      # noqa: BLE001 -- the model's patches below still run
-            log('intel: run %d: CrowdSec rules stopped: %s' % (rid, getattr(e, 'code', type(e).__name__)))
-        try:
-            propose_patches(app, rid, ask=patch_ask, log=log, session=session)
-        except Exception as e:      # noqa: BLE001 -- the threats are kept; the patches wait for the next run
-            log('intel: run %d: virtual patches stopped: %s' % (rid, getattr(e, 'code', type(e).__name__)))
+        _patch_step(app, rid, session, ask=patch_ask, log=log)
         db.x('UPDATE intel_runs SET tokens_in=?, tokens_out=? WHERE id=?', (session.tokens_in, session.tokens_out, rid))
     try:
         remind_removal(app)
@@ -2638,6 +2933,7 @@ def interrupted(db, cfg, now):
 
 WATCH_REFRESH = 2 * 3600    # between the searches, the structured sources are read again when their copy is this old
 WATCH_GAP = 3600            # a search the watch starts: at most this often
+WATCH_TRIES = 3              # searches the same news starts when they fail
 WATCH_DAYS = 30             # a catalog entry or an advisory newer than this is news
 
 
@@ -2692,7 +2988,7 @@ def watch(app, now=None, log=print):
         if first or len(seen | set(found)) != len(seen):
             db.set_meta('intel.watch_seen', json.dumps(sorted(seen | set(found))[-2000:]))
         return None
-    last = db.one("SELECT started_at FROM intel_runs ORDER BY id DESC LIMIT 1")
+    last = last_search(db)
     if last and now - last['started_at'] < WATCH_GAP:
         return None                 # a search has just run: the next wake looks again (nothing marked seen)
     db.set_meta('intel.watch_seen', json.dumps(sorted(seen | set(found))[-2000:]))
@@ -2706,17 +3002,25 @@ def run_job(app, log=print):
     run_test(app, log)
     what = _requested(cfg)
     asked = what == 'search'
-    # (a run that only read what people handed in is not the periodic search)
-    last = db.one("SELECT started_at FROM intel_runs WHERE trigger<>'submission' ORDER BY id DESC LIMIT 1")
+    # (a run that only read what people handed in, looked for one release or wrote virtual patches is not the periodic
+    # search, and does not put it off)
+    last = db.one("SELECT started_at FROM intel_runs WHERE trigger NOT IN ('submission', 'release', 'patch') ORDER BY id DESC LIMIT 1")
     due = not last or util.now() - last['started_at'] >= cfg['intel']['interval_hours'] * 3600 - 300
-    release = [] if (asked or due) else rechecks_due(cfg, util.now())
+    release = [] if (asked or due) else [x for x in rechecks_due(cfg, util.now()) if int(x.get('tries') or 0) < RECHECK_TRIES]
+    t0 = time.monotonic()
+
+    def search(trigger):
+        """What is exploited or critical and known already gets its rule before new things are looked for."""
+        run_patches(app, log=log, seconds=PATCH_FIRST_SECONDS, severe=True)
+        return run(app, trigger, log=log, seconds=max(600, RUN_SECONDS - (time.monotonic() - t0)))
     if asked or due or release:
         if release:
             log('intel: %s security release is out: searching again' % ', '.join(x.get('product') or '' for x in release))
-        return run(app, 'manual' if asked else 'release' if release else 'schedule', log=log)
+        return search('manual' if asked else 'release' if release else 'schedule')
     if what == 'submission' or pending_submissions(db):
         # a page or a text handed in: read and judged now, without the whole search (0.5.10)
         return run(app, 'submission', log=log, mode='submissions')
+    seen = db.get_meta('intel.watch_seen')
     try:
         news = watch(app, log=log)
     except Exception as e:          # noqa: BLE001 -- the scheduled search still comes
@@ -2724,8 +3028,14 @@ def run_job(app, log=print):
         news = None
     if news:
         log('intel: watch: %s: searching now' % news)
-        return run(app, 'watch', log=log)
-    return None
+        rid = search('watch')
+        r = db.one('SELECT error FROM intel_runs WHERE id=?', (rid,)) if rid else None
+        tries = int(db.get_meta('intel.watch_tries') or 0) + 1 if rid is None or (r and r['error']) else 0
+        if 0 < tries < WATCH_TRIES and seen is not None:
+            db.set_meta('intel.watch_seen', seen)       # the search failed: the same news starts it again (0.5.60)
+        db.set_meta('intel.watch_tries', str(tries % WATCH_TRIES))
+        return rid
+    return run_patches(app, log=log)        # nothing else to do this hour: the virtual patches still waiting
 
 
 def set_status(db, audit, tid, status, actor, src_ip=None):

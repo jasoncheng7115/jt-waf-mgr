@@ -67,12 +67,12 @@
         <section class="wr-card">
           <div class="wr-card-h"><h2><Icon name="ai" />{{ t('war.intel_title') }}</h2><span class="wr-sub">{{ t('war.intel_l2') }}</span></div>
           <template v-if="ops && ops.intel.enabled">
-            <div class="wr-note-card" :class="{ warn: ops.intel.exploited }"><b>{{ ops.intel.exploited ? t('war.intel_exploited', { n: ops.intel.exploited }) : t('war.intel_open', { n: ops.intel.open }) }}</b>
+            <div class="wr-note-card" :class="{ warn: ops.intel.exploited_unpatched }"><b>{{ ops.intel.exploited_unpatched ? t('war.intel_exploited', { n: ops.intel.exploited_unpatched }) : ops.intel.exploited ? t('war.intel_covered', { n: ops.intel.exploited }) : t('war.intel_open', { n: ops.intel.open }) }}</b>
               <p>{{ t('war.intel_counts', { a: ops.intel.affected, u: ops.intel.unknown, p: ops.intel.patched_by_rule }) }}</p></div>
             <ul class="wr-revlist wr-intel">
-              <li v-for="x in ops.intel.top" :key="x.id + x.product"><a href="/intel" target="_blank" rel="noopener">
-                <span class="wr-tag" :class="{ b: x.exploited }">{{ x.exploited ? t('war.exploited') : tOr('intel.affected.' + x.affected, x.affected) }}</span>
-                <span class="mono">{{ x.id }}</span><span class="wr-prod">{{ x.product }}</span><Icon name="external" /></a></li>
+              <li v-for="x in ops.intel.top" :key="x.id"><a href="/intel" target="_blank" rel="noopener">
+                <span class="wr-tag" :class="{ b: x.exploited && !x.patched }">{{ x.exploited ? t('war.exploited') : tOr('intel.affected.' + x.affected, x.affected) }}</span>
+                <span class="mono">{{ x.id }}</span><span class="wr-prod">{{ x.product }}</span><span v-if="x.patched" class="wr-tag l">{{ t('war.patched') }}</span><Icon name="external" /></a></li>
             </ul>
             <a class="wr-clue wr-intel-clue" href="/intel" target="_blank" rel="noopener"><span class="wr-tag l">{{ t('war.sw_pending', { n: ops.intel.software_unconfirmed }) }}</span><b>{{ t('war.check_software') }}</b><Icon name="external" /></a>
             <p class="wr-foot">{{ ops.intel.last_run_at ? t('war.intel_last', { time: fmtTimeShort(ops.intel.last_run_at) }) : t('war.analysis_none') }}</p>
@@ -886,9 +886,10 @@ onBeforeUnmount(() => {
 .wr-tag.l { border-color: var(--l); color: var(--l); }
 .wr-clue { border-top: 1px solid var(--line); }
 /* threat intelligence: the tag, the id and the product in columns, whatever the tag's words */
-.wr-intel a, .wr-intel-clue { display: grid; grid-template-columns: 6.2em 16ch minmax(0, 1fr) 16px; gap: 12px; }
+.wr-intel a, .wr-intel-clue { display: grid; grid-template-columns: 6.2em 16ch minmax(0, 1fr) auto 16px; gap: 12px; }
+.wr-intel a .icon { grid-column: -2 / -1; }
 .wr-intel-clue { grid-template-columns: 6.2em minmax(0, 1fr) 16px; }
-.wr-intel .wr-tag, .wr-intel-clue .wr-tag { justify-self: stretch; text-align: center; padding: 1px 4px; }
+.wr-intel .wr-tag, .wr-intel-clue .wr-tag { justify-self: stretch; text-align: center; padding: 1px 6px; }
 .wr-prod { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wr-basis { list-style: none; margin: 0; padding: 0; }
 .wr-basis li { border-top: 1px solid var(--line); }

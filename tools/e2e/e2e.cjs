@@ -478,8 +478,11 @@ async function audit(page, where) {
   const subBtn = subCard.locator('button', { hasText: '分析' });
   ok(await subBtn.isDisabled(), 'intel: analyze waits for an address or a text');
   await subCard.locator('input[inputmode="url"]').fill('https://news.example.com/php-advisory?fbclid=abc&id=7');
-  await subBtn.click();
-  await subCard.locator('tbody tr').first().waitFor({ timeout: 5000 }).catch(() => {});
+  // the answer itself first, then the row: a busy host took longer than five seconds in 0.5.60
+  const subT = Date.now();
+  const [subRes] = await Promise.all([page.waitForResponse((r) => /\/intel\/submissions$/.test(r.url()) && r.request().method() === 'POST', { timeout: 30000 }).catch(() => null), subBtn.click()]);
+  console.log('intel submission:', subRes && subRes.status(), (Date.now() - subT) + ' ms');
+  await subCard.locator('tbody tr').first().waitFor({ timeout: 10000 }).catch(() => {});
   const subRow = await subCard.locator('tbody tr').first().innerText().catch(() => '');
   ok(/news\.example\.com\/php-advisory\?id=7/.test(subRow) && /等待中/.test(subRow) && !/fbclid/.test(subRow),
      'intel: a page handed in waits, without its tracking parameter');
@@ -701,6 +704,28 @@ async function audit(page, where) {
   ok((await page.locator('.wr .wr-big').count()) === 1 && (await page.locator('.wr-clue').count()) === 2, 'war room: the review desk');
   await page.locator('.wr-tabs button').nth(5).click(); await page.waitForTimeout(800);
   ok((await page.locator('.wr-two .wr-card').count()) === 2, 'war room: AI and threat intelligence');
+  // 0.5.60: an exploited flaw with a rule in force says so on its own line, and the card does not warn; one without does
+  const wrIntel = async (patched) => {
+    await page.route('**/warroom/ops', async (r) => {
+      const res = await r.fetch(); const j = await res.json();
+      if (!j.intel) { console.log('war room ops:', res.status(), JSON.stringify(j).slice(0, 300)); return r.fulfill({ response: res }); }
+      Object.assign(j.intel, { open: 2, exploited: 1, exploited_unpatched: patched ? 0 : 1, patched_by_rule: patched ? 1 : 0,
+        top: [{ id: 'CVE-2099-10001', product: 'Example Collaboration Server, Example Portal', severity: 'critical', affected: 'yes', exploited: true, patched },
+          { id: 'CVE-2099-10002', product: 'Example Portal', severity: 'high', affected: 'unknown', exploited: false, patched: false }] });
+      await r.fulfill({ response: res, json: j });
+    });
+    await page.goto(base + '/warroom?page=intel', { waitUntil: 'networkidle' });
+    await page.locator('.wr-tabs button').nth(5).click(); await page.waitForTimeout(800);
+    const m = await page.evaluate(() => ({ warn: document.querySelectorAll('.wr-note-card.warn').length,
+      rows: [...document.querySelectorAll('.wr-revlist.wr-intel li a')].map((a) => { const r = [...a.children].map((c) => c.getBoundingClientRect());
+        return { n: r.length, line: r.every((x) => x.top < r[0].bottom && x.bottom > r[0].top), order: r.every((x, i) => !i || x.left >= r[i - 1].right - 1) }; }) }));
+    await page.screenshot({ path: path.join(SHOTS, 'warroom-intel-' + (patched ? 'patched' : 'open') + '.png') });
+    await page.unroute('**/warroom/ops');
+    return m;
+  };
+  const wrP = await wrIntel(true), wrO = await wrIntel(false);
+  ok(wrP.warn === 0 && wrO.warn === 1, 'war room: the intelligence card warns only without a rule');
+  ok(wrP.rows.length === 2 && wrP.rows[0].n === wrP.rows[1].n + 1 && wrP.rows.every((r) => r.line && r.order), 'war room: a rule in force is marked, each threat on one line');
   await page.locator('.wr-tabs button').nth(6).click(); await page.waitForTimeout(500);
   ok((await page.locator('.wr-ops .wr-opcol').count()) === 4 && (await page.locator('.wr-opcard').count()) >= 1, 'war room: alerts and changes');
   ok(!/\/(?:\.env|wp-login|etc\/passwd)/.test(await page.locator('.wr').innerText()), 'war room: no request path on the operations page');

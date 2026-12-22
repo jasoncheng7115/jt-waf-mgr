@@ -423,8 +423,10 @@ def mitigate(app, a, log=print):
     if wf is None or not a.get('version'):
         return None
     # what the installed nginx is vulnerable to, whether the feature is on now or switched off already
-    vulnerable = {i['feature'] for i in a['issues'] if i['feature'] in MITIGABLE}
-    major = {i['feature'] for i in a['issues'] if i['feature'] in MITIGABLE and i['severity'] in ('major', 'high', 'critical')}
+    # ("http3+ocsp" needs both: HTTP/3 off ends it, and is worth it only when the other part is in use too)
+    vulnerable = {(i['feature'] or '').split('+')[0] for i in a['issues']} & set(MITIGABLE)
+    major = {i['feature'].split('+')[0] for i in a['issues']
+             if i['feature'] and i['major'] and ('+' not in i['feature'] or i['in_use'])} & set(MITIGABLE)
     ours = {f: wf.proto_off_changes(f) for f in MITIGABLE}
     todo = []
     for f in MITIGABLE:
@@ -435,7 +437,7 @@ def mitigate(app, a, log=print):
             todo.append((f, 'on'))
     for f, mode in todo:
         name = f.upper().replace('HTTP', 'HTTP/')
-        cves = sorted({c for i in a['issues'] if i['feature'] == f for c in i['cves']})
+        cves = sorted({c for i in a['issues'] if (i['feature'] or '').split('+')[0] == f for c in i['cves']})
         from . import reasons
         reason = (reasons.text('proto_off', version=a['version'], proto=name, cves=', '.join(cves)[:400], proto2=name)
                   if mode == 'off' else reasons.text('proto_on', version=a['version'], proto=name))

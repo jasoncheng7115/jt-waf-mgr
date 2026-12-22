@@ -249,7 +249,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertEqual(self.sent, [])                                      # a person's: waits for approval
 
     def test_advisory_switches_off_by_itself_and_back(self):
-        a = {'version': '1.30.6', 'exact': True, 'issues': [{'title': 'Memory corruption in HTTP/2 flow control', 'severity': 'major',
+        a = {'version': '1.30.6', 'exact': True, 'issues': [{'title': 'Memory corruption in HTTP/2 flow control', 'severity': 'major', 'major': True,
                                                              'cves': ['CVE-2099-0002'], 'feature': 'http2', 'in_use': True}]}
         got = nginxup.mitigate(self.app, a, log=lambda m: None)
         self.assertEqual((got['feature'], got['mode']), ('http2', 'off'))
@@ -275,7 +275,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertEqual(self.wf.get(again['change_id'])['state'], 'pending_approval')
 
     def test_distribution_package_and_people_named_like_the_job(self):
-        a = {'version': '1.22.1', 'exact': False, 'issues': [{'title': 'HTTP/2', 'severity': 'major', 'cves': [],
+        a = {'version': '1.22.1', 'exact': False, 'issues': [{'title': 'HTTP/2', 'severity': 'major', 'major': True, 'cves': [],
                                                               'feature': 'http2', 'in_use': True}]}
         got = nginxup.mitigate(self.app, a, log=lambda m: None)
         self.wf.run_checks(got['change_id'])
@@ -284,7 +284,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn('nginxup', auth.RESERVED_NAMES)
 
     def test_medium_advisory_or_unused_feature_left_alone(self):
-        a = {'version': '1.30.6', 'issues': [{'title': 'Use-after-free in HTTP/3', 'severity': 'medium', 'cves': [],
+        a = {'version': '1.30.6', 'issues': [{'title': 'Use-after-free in HTTP/3', 'severity': 'medium', 'major': False, 'cves': [],
                                               'feature': 'http3', 'in_use': True}]}
         self.assertIsNone(nginxup.mitigate(self.app, a, log=lambda m: None))
 

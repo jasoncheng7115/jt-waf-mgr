@@ -66,7 +66,9 @@ open('$W/data/modsec_audit.log', 'w').write('\n'.join(record(ip='203.0.113.%d' %
 PYTHONPATH="$R/usr/lib/jt-waf-mgr" PYTHONDONTWRITEBYTECODE=1 python3 -P -m jtwafmgr --config "$R/etc/jt-waf-mgr/config.toml" user add alice --role admin >/dev/null
 PYTHONPATH="$R/usr/lib/jt-waf-mgr" PYTHONDONTWRITEBYTECODE=1 python3 -P -m jtwafmgr --config "$R/etc/jt-waf-mgr/config.toml" import "$W/data/modsec_audit.log" >/dev/null
 "$JTWAF_SYSTEMCTL" enable jt-waf-mgr-apply.path; "$JTWAF_SYSTEMCTL" start jt-waf-mgr-apply.path
-"$JTWAF_SYSTEMCTL" start jt-waf-mgr.service; sleep 3
+"$JTWAF_SYSTEMCTL" start jt-waf-mgr.service
+# until it answers (three seconds were not enough on a busy host)
+i=0; until q /api/v1/meta "['version']" >/dev/null 2>&1 || [ $i -ge 60 ]; do sleep 0.5; i=$((i + 1)); done
 [ "$(q /api/v1/meta "['version']")" = "$OLDV" ] && pass "$OLDV serving" || fail "$OLDV not serving"
 EV0=$(db "SELECT COUNT(*) FROM events"); AU0=$(db "SELECT COUNT(*) FROM audit")
 echo "   data: $EV0 events, $AU0 audit rows"

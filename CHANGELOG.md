@@ -2,6 +2,23 @@
 
 **English** · [繁體中文](CHANGELOG_zh-TW.md) · [日本語](CHANGELOG_ja.md)
 
+## 0.5.60 (2026-12-22)
+
+- Threat intelligence, a slow or silent LLM server no longer leaves a serious vulnerability without a rule:
+  - Virtual patches were written at the end of a search. On a real site the LLM server timed out for days, only 3 of about 15 searches ended, and none got as far as the patches. Now the vulnerabilities known already that are exploited in the wild or critical are asked about first, before anything is searched, and between the searches the hourly run asks about the ones still waiting (3 hours later when the server did not answer). Such a run's trigger reads "Virtual patches only".
+  - A server that did not answer was noted as the answer "no patch possible", and that vulnerability was never asked about again. It is now asked again in a later run; those noted wrongly before are asked again once. After three times without an answer, an alert is raised for one that is exploited in the wild and affects this site.
+  - When the main question of a search is not answered, the rest of the search goes on and what it found is kept. Before, the whole run was thrown away. A page handed in that the model did not answer about is shown as failed, no longer as "nothing found".
+- Threat intelligence, announced security releases:
+  - The search after a release looks for that software and what is built on it only, no longer for everything in the list. One that fails is tried again, three times at most.
+  - Release news that names no CVE: the change log is read too, from the version that was released. Before, only the first part of a long page was read and the vulnerabilities fixed could be missed.
+  - A release known only by its date is shown as a date, and is recognised as the same release once its time is known (it caused a second search).
+  - A new entry in CISA's catalog or a vendor's advisories whose search failed starts another search, twice at most. Before, it was counted as looked at.
+- War room: the exploited vulnerabilities on the threat intelligence card show which already have a rule in force, one line for each vulnerability; the card warns only when one has no rule.
+- nginx's own advisories:
+  - More advisories are matched to what the configuration uses (underscores_in_headers, $document_root, ssl_early_data, HTTP/3 together with OCSP, the mail proxy and others). Before, an advisory the program could not match counted as in use.
+  - An advisory with no fix in any version, such as CVE-2009-4487, no longer keeps an alert open.
+  - nginx.org's page no longer states a severity, so the automatic switching off of HTTP/2 or HTTP/3 for a major advisory could never start. The severity now comes from NVD's rating, which the threat intelligence has already read; no new outside query. A flaw that can only cause an outage counts only when NVD rates it critical.
+
 ## 0.5.59 (2026-12-18)
 
 - Threat intelligence: after an announced security release came out, the search after it could see the release news ("8.5.14 Released!", the same release time) and queue another search, due at once: one whole search after another until 12 hours after the release. Seen on a real site on 2026-12-17 (PHP). A release already searched after is now remembered for 7 days.
