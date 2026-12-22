@@ -204,7 +204,17 @@ def _nginx_module(app):
                   candidate=up.get('candidate') if up.get('update') else None, update_ready=bool(ready))
 
 
-CHECKS = (_nginx, _modsecurity, _nginx_module, _paused, _managed, _last_apply, _collector, _blocks, _program, _chain, _outside, _analyst)
+def _services(app):
+    from . import services
+    bad = services.failing(app.db)
+    if bad:
+        return _check('services', WARNING, '%d background job(s) keep failing: %s' % (len(bad), ', '.join(f['job'] for f in bad)),
+                      jobs=[services.unit(f['job']) for f in bad])
+    return _check('services', OK, 'no background job keeps failing')
+
+
+CHECKS = (_nginx, _modsecurity, _nginx_module, _paused, _managed, _last_apply, _collector, _blocks, _program, _chain, _outside, _analyst,
+          _services)
 
 
 def metrics(app):

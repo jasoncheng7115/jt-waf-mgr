@@ -18,6 +18,8 @@ USERNAME_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{1,31}$')
 # names the program itself acts under (audit actor, proposer): never an account or a token
 RESERVED_NAMES = ('analyst', 'system', 'cli', 'intel', 'nginxup', 'rulegen')
 TOKEN_RE = re.compile(r'^jwm_([a-z0-9]{12})_([A-Za-z0-9_-]{32,64})$')
+TOKEN_DENIED_EVERY = 600        # seconds: one record of the same refused token from the same address
+TOKEN_DENIED_MAX = 60           # different ones kept at a time, of the real tokens and of the rest; more are not written
 SCOPES_P1 = ('status:read', 'events:read', 'rules:read', 'lookups:read', 'changes:read', 'changes:propose',
              'blocks:read', 'blocks:write')
 LANGUAGES = ('en', 'zh-TW', 'ja')
@@ -132,6 +134,8 @@ class Auth:
         self.audit = audit
         self._ip_attempts = {}
         self._lock = threading.Lock()
+        self._token_denied = {}       # (address, token name, reason): [when written, not written since]
+        self._token_lock = threading.Lock()
 
     # --- users ---------------------------------------------------------------------------
     STEP_UP_LIMIT = 5            # wrong one-time codes per user ...
@@ -498,15 +502,37 @@ class Auth:
                 'created_by': r['created_by'], 'created_at': util.iso(r['created_at']),
                 'last_used_at': util.iso(r['last_used_at']), 'revoked': bool(r['revoked'])}
 
+    def _refused_token(self, reason, name, src_ip):
+        """token.denied for a token that is not valid. Anyone can send one, so the same address, token and reason is
+        written once in TOKEN_DENIED_EVERY (the next record says how many were not), and TOKEN_DENIED_MAX in all: counted apart for a token that exists
+        (expired, revoked), so that made-up ones from many addresses do not hide it."""
+        now, key = util.now(), (src_ip, name, reason)
+        with self._token_lock:
+            seen = self._token_denied
+            for k in [k for k, v in seen.items() if now - v[0] >= 2 * TOKEN_DENIED_EVERY]:
+                del seen[k]
+            last = seen.get(key)
+            if (last and now - last[0] < TOKEN_DENIED_EVERY) or (
+                    not last and sum((k[1] is None) == (name is None) for k in seen) >= TOKEN_DENIED_MAX):
+                if last:
+                    last[1] += 1
+                return
+            seen[key] = [now, 0]
+        more = {'not_logged_before': last[1]} if last and last[1] else {}
+        self.audit.log('token.denied', name, 'token', src_ip, 'denied', reason=reason, **more)
+
     def token(self, bearer, src_ip):
         """Returns the token row for a valid bearer token, else raises AuthError."""
         m = TOKEN_RE.match(bearer or '')
         if not m:
+            self._refused_token('malformed', None, src_ip)
             raise AuthError('invalid_token')
         r = self.db.one('SELECT * FROM tokens WHERE id=?', (m.group(1),))
         if not r or not hmac.compare_digest(r['secret_hash'], _sha256(m.group(2))):
+            self._refused_token('wrong_secret' if r else 'unknown', r and r['name'], src_ip)
             raise AuthError('invalid_token')
         if r['revoked'] or (r['expires_at'] and r['expires_at'] < util.now()):
+            self._refused_token('revoked' if r['revoked'] else 'expired', r['name'], src_ip)
             raise AuthError('invalid_token')
         cidrs = [ipaddress.ip_network(c) for c in json.loads(r['allowed_cidrs'])]
         if cidrs and not util.ip_in(src_ip, cidrs):

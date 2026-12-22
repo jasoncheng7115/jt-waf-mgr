@@ -274,6 +274,19 @@ class TestWorkflow(unittest.TestCase):
         self.wf.run_checks(again['change_id'])
         self.assertEqual(self.wf.get(again['change_id'])['state'], 'pending_approval')
 
+    def test_fix_the_distribution_backported_proposes_nothing(self):
+        """0.5.61: HTTP/2 off was proposed although the installed package's change log names the fix."""
+        issue = {'title': 'HTTP/2', 'severity': 'critical', 'major': True, 'cves': ['CVE-2099-0002'], 'feature': 'http2',
+                 'in_use': False, 'backported': True}
+        a = {'version': '1.28.3', 'exact': False, 'issues': [issue]}
+        self.assertIsNone(nginxup.mitigate(self.app, a, log=lambda m: None))
+        # one fixed, one not: still proposed, and only the open one is named
+        other = dict(issue, cves=['CVE-2099-0003'], in_use=True, backported=False)
+        got = nginxup.mitigate(self.app, dict(a, issues=[issue, other]), log=lambda m: None)
+        reason = self.wf.get(got['change_id'])['reason']
+        self.assertIn('CVE-2099-0003', reason)
+        self.assertNotIn('CVE-2099-0002', reason)
+
     def test_distribution_package_and_people_named_like_the_job(self):
         a = {'version': '1.22.1', 'exact': False, 'issues': [{'title': 'HTTP/2', 'severity': 'major', 'major': True, 'cves': [],
                                                               'feature': 'http2', 'in_use': True}]}

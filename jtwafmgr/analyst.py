@@ -57,6 +57,9 @@ FP_MAX_TARGETS = 5
 ALERT_KINDS = ('attack_in_progress',)        # what the model may raise; the others are decided here
 SCAN_PATHS = 5                                # one outside address blocked on this many paths: a scanner, not a user
 RECON_MAX_SOURCES = 5                         # more outside sources than this, each on few paths: maybe real visitors
+PROBE_NAMES = 2                               # an address that asked for this many PROBE_NAME paths: a scanner everywhere
+PROBE_DAYS = 2                                # (an address may be shared, and another user's tomorrow)
+PROBE_SOURCES = 50                            # more outside sources than this: real visitors, not looked up
 HISTORY_RUNS = 6                              # earlier runs (with candidates) a loosening verdict must agree with
 HISTORY_DAYS = 14
 # Names attackers look for: secrets, backups, deployment and cloud configuration, source control, CI files. Blocked
@@ -68,6 +71,11 @@ RECON_NAME = re.compile(
     r'|(?:wp-config|configuration|settings|config|database|db|local|parameters|application|appsettings|ai_config)'
     r'(?:\.[a-z0-9_-]+)*\.(?:php|py|js|json|ya?ml|xml|ini|conf|cfg|toml|properties|inc|txt|bak|old)'
     r'|\.(?:git|svn|hg|aws|ssh|docker|vscode|idea|npmrc|pypirc|htpasswd|ds_store)(?:/.*)?)$')
+# What says something about the ADDRESS, not only about the request: at the top of a site only, names no user, app or
+# WebDAV client asks for there. RECON_NAME is too wide for that: a photo album's .zip files, config.js, /laws.pdf.
+PROBE_NAME = re.compile(
+    r'^/(?:\.env(?:\.[a-z0-9_-]+)?|\.git/(?:config|head|index|logs/.*)|\.svn/(?:entries|wc\.db)|\.aws/(?:credentials|config)'
+    r'|\.ssh/.+|id_rsa|\.htpasswd|\.npmrc|\.pypirc|\.docker/config\.json|wp-config\.php(?:[.~_-].*)?|docker-compose\.ya?ml)$')
 MAX_ALERTS_PER_KIND = 5                       # per run: a flood of candidates is not a flood of notifications
 BATCH = 15                                    # candidates per LLM request
 TRANSIENT = ('http_502', 'http_503', 'http_504', 'unreachable')   # the LLM server or a gateway in front of it, for a moment
@@ -658,6 +666,36 @@ def scanner_groups(groups):
     return out
 
 
+def probing_groups(app, groups):
+    """Blocked-request groups whose every source is an outside address that also asked for the names attackers look for
+    (PROBE_NAME: /.env, /.git/config... and not answered with it) on any site, blocked or not, in the last PROBE_DAYS:
+    what such an address is blocked for on an ordinary path is no user's false positive either (2026-12-22: five
+    exclusions were proposed from one scanner's requests). Marks them g['probing'] = True and returns them."""
+    since, seen, out = util.now() - PROBE_DAYS * 86400, {}, []
+
+    def probes(ip):
+        if ip not in seen:
+            names = set()
+            for r in app.db.q("SELECT DISTINCT path FROM events WHERE src_ip=? AND ts>=? AND origin!='internal' "
+                              "AND (status IS NULL OR status NOT BETWEEN 200 AND 299) LIMIT 5000",
+                              (ip, since)):
+                p = view_text(path_view(r['path'] or '/')).lower()
+                if PROBE_NAME.search(p):
+                    names.add(p)
+                    if len(names) >= PROBE_NAMES:
+                        break
+            seen[ip] = len(names) >= PROBE_NAMES
+        return seen[ip]
+
+    for g in groups:
+        if g['internal'] or g.get('scanner') or g.get('recon') or not 0 < len(g['sources']) <= PROBE_SOURCES:
+            continue
+        if all(probes(ip) for ip in g['sources']):
+            g['probing'] = True
+            out.append(g)
+    return out
+
+
 def fp_public(app, i, g):
     rules = []
     for r, n in g['rules'].most_common(FP_MAX_RULES + 3):
@@ -1158,9 +1196,12 @@ def _analyse(app, client, a, st, log):
     for g in recon_groups(fgroups):
         st['skipped'].append({'host': _clean(g['host'], 100), 'path': _clean(g['path'], 300), 'reason': 'recon_file',
                               'sources': len(g['sources'])})
+    for g in probing_groups(app, fgroups):
+        st['skipped'].append({'host': _clean(g['host'], 100), 'path': _clean(g['path'], 300), 'reason': 'probing_source',
+                              'sources': len(g['sources'])})
     st['history'] = verdict_history(app)
     for g in fgroups:
-        if g.get('scanner') or g.get('recon'):
+        if g.get('scanner') or g.get('recon') or g.get('probing'):
             continue
         spec, _ = exclusion_spec(g)
         known = fp_known(app, spec) if spec else None

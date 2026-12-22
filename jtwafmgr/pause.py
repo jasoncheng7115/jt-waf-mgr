@@ -154,7 +154,7 @@ def applied(app, r, ok, summary=''):
         return
     if ok:
         app.audit.log(action, ev.get('actor') or r['proposed_by'], 'system' if r['proposed_by'] == 'system' else 'user',
-                      None, 'ok', **details)
+                      None, 'ok', severity='warning' if action == 'waf.paused' else None, **details)
     else:
         app.audit.log('waf.pause_apply_failed', r['proposed_by'], 'system', None, 'error', severity='crit',
                       wanted=action, error=(summary or '')[:300], **details)

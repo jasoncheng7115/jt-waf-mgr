@@ -87,7 +87,8 @@ TOKEN='jwm_example00000_EXAMPLE-not-a-real-token'
 curl -sS -H "Authorization: Bearer $TOKEN" https://waf.example.com/api/v1/status
 ```
 
-Every call with a token writes an audit record (`token.used`, or `token.denied` with the reason), with the token
+Every call with a token writes an audit record (`token.used`, or `token.denied` with the reason; for an unknown,
+expired or revoked token at most one every 10 minutes from the same address), with the token
 name, source address and endpoint.
 
 ### 2.6 Sessions (for reference)
@@ -164,7 +165,8 @@ It uses the results the background checks keep and is cheap to ask every minute.
 from its pid file), `modsecurity` (`On` ok, `DetectionOnly` warning, off or missing critical), `managed_rules` (files
 changed outside jt-waf-mgr: critical), `last_apply` (failed in the last 24 hours: warning), `collector` (not reading the
 audit log for 5 minutes: critical), `ip_blocks`, `program_integrity`, `audit_chain`, `config_changes` (changed outside
-in the last 24 hours: warning), `analyst` (the last two runs failed: warning). `metrics` are numbers for graphs.
+in the last 24 hours: warning), `analyst` (the last two runs failed: warning),
+`services` (a background job cannot start, or failed three times in a row: warning; `jobs` names the units). `metrics` are numbers for graphs.
 
 ```sh
 curl -sS -H "Authorization: Bearer $TOKEN" https://waf.example.com/api/v1/health
@@ -324,7 +326,7 @@ problem, a failed apply, and so on).
 - **`GET /alerts/{id}`**: scope `changes:read`.
 
 `kind` is one of `attack_in_progress`, `attack_passed`, `false_positive`, `integrity`, `config_outside`,
-`apply_failed`, `backup_failed`, `auth_attack`, `crs_update`, `other`; `severity` is `critical` or `warning`.
+`apply_failed`, `backup_failed`, `auth_attack`, `crs_update`, `service_failing`, `other`; `severity` is `critical` or `warning`.
 
 ```sh
 curl -sS -H "Authorization: Bearer $TOKEN" 'https://waf.example.com/api/v1/alerts?state=open&limit=20'

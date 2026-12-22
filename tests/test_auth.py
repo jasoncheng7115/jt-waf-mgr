@@ -1,3 +1,4 @@
+import json
 import time
 import unittest
 
@@ -128,6 +129,37 @@ class TestAuth(unittest.TestCase):
         self.db.x('UPDATE tokens SET revoked=1')
         with self.assertRaises(auth.AuthError):
             self.a.token(secret, '192.0.2.9')
+
+    def test_refused_tokens_are_audited_with_a_limit(self):
+        tid, secret = self.a.create_token('ipam', ['lookups:read'], [], None, 'admin')
+
+        def refuse(tok, ip='198.51.100.1', n=1):
+            for _ in range(n):
+                with self.assertRaises(auth.AuthError):
+                    self.a.token(tok, ip)
+
+        def rows():
+            return [(r['actor'], r['src_ip'], json.loads(r['details'])) for r in
+                    self.db.q("SELECT * FROM audit WHERE action='token.denied' ORDER BY id")]
+        refuse('nonsense', n=5)
+        refuse('jwm_%s_%s' % ('a' * 12, 'B' * 40), n=5)
+        refuse('jwm_%s_%s' % (tid, 'B' * 40))
+        self.db.x('UPDATE tokens SET expires_at=1')
+        refuse(secret, n=3)
+        self.db.x('UPDATE tokens SET revoked=1')
+        refuse(secret)
+        self.assertEqual([(a, d['reason']) for a, _, d in rows()],
+                         [(None, 'malformed'), (None, 'unknown'), ('ipam', 'wrong_secret'), ('ipam', 'expired'), ('ipam', 'revoked')])
+        self.assertNotIn(secret, str(rows()))
+        for v in self.a._token_denied.values():            # ten minutes later: one more, with what was not written
+            v[0] -= auth.TOKEN_DENIED_EVERY + 1
+        refuse(secret, n=2)
+        self.assertEqual(len(rows()), 6)
+        for i in range(200):                                # many addresses: no more records than the limit
+            refuse('nonsense', '2001:db8::%x' % i)
+        self.assertLessEqual(len(rows()), 6 + auth.TOKEN_DENIED_MAX)
+        refuse(secret, '203.0.113.99')                      # a real token, revoked: not hidden by the made-up ones
+        self.assertEqual((rows()[-1][0], rows()[-1][1], rows()[-1][2]['reason']), ('ipam', '203.0.113.99', 'revoked'))
 
 
 if __name__ == '__main__':

@@ -172,6 +172,7 @@ class IntelError(Exception):
     def __init__(self, code, detail=''):
         super().__init__(code)
         self.code, self.detail = code, util.clip(str(detail), 300)
+        self.tokens = (0, 0)            # what the server read and wrote for it all the same
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -184,12 +185,50 @@ def _open(req, timeout):
 
 
 RETRY_IF_FAILED_WITHIN = 180      # a question that failed only after this long (a timeout) is not asked again
+# 0.5.61: how long an answer may get, in tokens for each second of intel.timeout_seconds. Without a limit a model that
+# went on writing without an end (39,583 tokens about one short question) was waited for until the timeout, and it held
+# up the other hosts that ask the same server
+ANSWER_SHARE, FINDINGS_SHARE = 20, 32      # one question (12,000 at 600 seconds); the search's whole answer (19,200)
+AGAIN_TEMPERATURE = 0.6           # a question whose answer had no end, asked once more
+CONTEXT_FULL = 120000             # tokens read in a round of the search: past this the answer is asked for
 
 
 def model_trouble(code):
     """An error of the model's server (or of its settings), not of what was asked: worth asking again later."""
     return code in ('unreachable', 'bad_response', 'response_too_large', 'unauthorized', 'not_found',
                     'not_configured') or str(code).startswith('http_')
+
+
+def _length_limit(cfg, base, share=ANSWER_SHARE):
+    """The limit of an answer's length for a server of one's own. The providers' own servers have their limits (and
+    OpenAI's reasoning models refuse the parameter)."""
+    if base in (OPENAI_URL, GEMINI_URL):
+        return {}
+    return {'max_tokens': max(2000, min(32000, int(share * cfg['intel']['timeout_seconds'])))}
+
+
+NO_ROOM = re.compile(r'max_(?:completion_)?tokens|context[ _](?:length|window|size)', re.I)
+
+
+def _chat(base, body, headers, timeout):
+    """A chat completion. A server may refuse a question whose limit of the answer does not fit in what is left of the
+    model's context, though the answer would have: asked again without the limit."""
+    try:
+        return _json_call(base + '/chat/completions', body, headers, timeout)
+    except IntelError as e:
+        if e.code not in ('http_400', 'http_422') or 'max_tokens' not in body or not NO_ROOM.search(e.detail):
+            raise
+    return _json_call(base + '/chat/completions', {k: v for k, v in body.items() if k != 'max_tokens'}, headers, timeout)
+
+
+def _message(d):
+    """The message of a chat completion; IntelError when the answer was cut off at the length limit."""
+    if not isinstance(d, dict):
+        raise IntelError('bad_response')
+    ch = (d.get('choices') or [{}])[0] or {}
+    if ch.get('finish_reason') == 'length':
+        raise IntelError('answer_too_long', 'the model wrote past the length limit')
+    return ch.get('message') or {}
 
 
 def _json_call(url, body, headers, timeout):
@@ -210,6 +249,8 @@ def _json_call(url, body, headers, timeout):
         except urllib.error.HTTPError as e:
             detail = e.read(2000).decode('utf-8', 'replace')
             e.close()
+            if e.code not in (401, 403, 404, 429) and llm.TRUNCATED.search(detail):
+                raise IntelError('answer_too_long', detail)     # (a server that checks the JSON itself says it with a 5xx)
             if e.code in (429, 500, 502, 503, 529) and again():
                 time.sleep(5 * (attempt + 1))
                 continue
@@ -589,13 +630,16 @@ def ask_openai(cfg, session, system, user):
     for _ in range(c['max_rounds']):
         if session.out_of_time(2 * c['timeout_seconds']):
             break                   # the answer from what was found so far
-        d = _json_call(base + '/chat/completions', {'model': c['model'], 'messages': msgs, 'tools': session.openai_tools(),
-                                                    'tool_choice': 'auto', 'temperature': 0}, headers, c['timeout_seconds'])
+        d = _chat(base, {'model': c['model'], 'messages': msgs, 'tools': session.openai_tools(), 'tool_choice': 'auto',
+                         'temperature': 0, **_length_limit(cfg, base, FINDINGS_SHARE)}, headers, c['timeout_seconds'])
         if not isinstance(d, dict):
             raise IntelError('bad_response')
         u = d.get('usage') or {}
         session.spend(u.get('prompt_tokens'), u.get('completion_tokens'))
-        ch = ((d.get('choices') or [{}])[0] or {}).get('message') or {}
+        try:
+            ch = _message(d)
+        except IntelError:
+            break                   # cut off: the JSON alone, without the thinking so far
         calls = [x for x in (ch.get('tool_calls') or []) if isinstance(x, dict)]
         if not calls:
             try:
@@ -612,17 +656,18 @@ def ask_openai(cfg, session, system, user):
             # every call gets an answer (the server refuses the next request otherwise); only the first 6 run
             out = session.run_tool(fn.get('name'), args) if i < 6 else 'skipped: at most 6 tool calls at a time'
             msgs.append({'role': 'tool', 'tool_call_id': call.get('id') or '', 'content': out})
+        if int(u.get('prompt_tokens') or 0) > CONTEXT_FULL:
+            break                   # the last question reads all of it again: longer than the time it has
     msgs.append({'role': 'user', 'content': 'Now answer with the JSON object only, from what you found.'})
-    d = _json_call(base + '/chat/completions', {
-        'model': c['model'], 'messages': msgs, 'temperature': 0,
+    d = _chat(base, {
+        'model': c['model'], 'messages': msgs, 'temperature': 0, **_length_limit(cfg, base, FINDINGS_SHARE),
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'threats', 'strict': True, 'schema': SCHEMA}}},
         headers, c['timeout_seconds'])
     if not isinstance(d, dict):
         raise IntelError('bad_response')
     u = d.get('usage') or {}
     session.spend(u.get('prompt_tokens'), u.get('completion_tokens'))
-    ch = ((d.get('choices') or [{}])[0] or {}).get('message') or {}
-    return _parse_answer(ch.get('content') or ''), session.tokens_in, session.tokens_out
+    return _parse_answer(_message(d).get('content') or ''), session.tokens_in, session.tokens_out
 
 
 def openai_search_ok(cfg):
@@ -775,15 +820,30 @@ def ask_json(cfg, system, user, schema, name='answer'):
         return _parse_answer(text), int(u.get('input_tokens') or 0), int(u.get('output_tokens') or 0)
     base, model, key = openai_run_target(cfg)
     headers = {'Authorization': 'Bearer ' + key} if key else {}
-    d = _json_call(base + '/chat/completions', {
-        'model': model, 'temperature': 0, 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
-        'response_format': {'type': 'json_schema', 'json_schema': {'name': name, 'strict': True, 'schema': schema}}},
-        headers, c['timeout_seconds'])
-    if not isinstance(d, dict):
-        raise IntelError('bad_response')
-    u = d.get('usage') or {}
-    ch = ((d.get('choices') or [{}])[0] or {}).get('message') or {}
-    return _parse_answer(ch.get('content') or ''), int(u.get('prompt_tokens') or 0), int(u.get('completion_tokens') or 0)
+    t0 = time.monotonic()
+    tin = tout = 0
+    for temperature in (0, AGAIN_TEMPERATURE):
+        try:
+            d = _chat(base, {
+                'model': model, 'temperature': temperature, **_length_limit(cfg, base),
+                'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
+                'response_format': {'type': 'json_schema', 'json_schema': {'name': name, 'strict': True, 'schema': schema}}},
+                headers, c['timeout_seconds'])
+            u = (d.get('usage') if isinstance(d, dict) else None) or {}
+            tin, tout = tin + int(u.get('prompt_tokens') or 0), tout + int(u.get('completion_tokens') or 0)
+            ch = _message(d)
+        except IntelError as e:
+            # an answer without an end: the same question at temperature 0 gives the same again, so once more, less
+            # rigidly, when it still fits in the time one question has
+            e.tokens = (tin, tout)
+            if e.code != 'answer_too_long' or temperature or time.monotonic() - t0 > c['timeout_seconds'] / 2:
+                raise
+            continue
+        try:
+            return _parse_answer(ch.get('content') or ''), tin, tout
+        except IntelError as e:
+            e.tokens = (tin, tout)
+            raise
 
 
 # --- virtual patches: a narrow confident block for a vulnerability seen in the URL or a header --------------------
@@ -979,6 +1039,20 @@ def _patch_resets(db):
         db.set_meta('fix.intel_patch_trouble', '1')
 
 
+def patch_state(r, t):
+    """Whether a virtual patch will be asked for, for a threat without a change and without an answer so far:
+    'waiting', or why none will come (0.5.61: an exploited flaw whose advisory did not say where the attack is was
+    never asked about, and the page did not say so)."""
+    if r['status'] != 'open' or r['affected'] not in MAY_AFFECT:
+        return 'not_needed'
+    if not (r['exploited'] or r['severity'] in ('critical', 'high')):
+        return 'not_severe'
+    vec = t.get('attack_vector')
+    if vec not in ('url', 'header', 'body'):
+        return 'other' if vec == 'other' else 'vector_unknown'
+    return 'waiting' if t.get('request_pattern') else 'pattern_unknown'
+
+
 def waiting_patches(db, severe=False):
     """The vulnerabilities a virtual patch has still to be written for, the most urgent first: [(cve, [(row, details)])],
     one entry per vulnerability with every product it reaches. severe: only those exploited in the wild or critical."""
@@ -989,8 +1063,7 @@ def waiting_patches(db, severe=False):
     groups = {}
     for r in rows:
         t = json.loads(r['details'] or '{}')
-        if t.get('attack_vector') not in ('url', 'header', 'body') or not t.get('request_pattern') or not (
-                r['exploited'] or r['severity'] in ('critical', 'high')):
+        if patch_state(r, t) != 'waiting':
             continue
         groups.setdefault(r['cve'], []).append((r, t))
     # one the server failed on twice waits behind the others (a question it can never answer held up all of them)
@@ -1070,6 +1143,9 @@ def propose_patches(app, run_id, ask=None, log=print, session=None, severe=False
                 rule=util.clip(str(p.get('explanation') or ''), 300), refs=' '.join(t.get('references') or [])), 2000)
             cid = app.workflow.propose('add', 'confident_block', spec, reason, 'intel', via='api', owner='intel', tests=tests)
         except IntelError as e:
+            tin, tout = tin + e.tokens[0], tout + e.tokens[1]
+            if session is not None and any(e.tokens):
+                session.spend(*e.tokens)
             if e.code == 'budget_reached':
                 raise                       # not this threat's fault: it is tried again in a later run
             if model_trouble(e.code):
@@ -1078,6 +1154,12 @@ def propose_patches(app, run_id, ask=None, log=print, session=None, severe=False
                 log('intel: run %d: no answer about a virtual patch for %s (%s, %d times now): asked again in a later run' % (
                     run_id, cve, e.code, n))
                 trouble = e
+                continue
+            if e.code == 'answer_too_long' and _patch_tries(db).get(cve, 0) + 1 < 3:
+                # this question's trouble, not the server's: the others are asked, this one again in a later run
+                n = _patch_no_answer(app, cve, items, e.code)
+                log('intel: run %d: the answer about a virtual patch for %s had no end (%d times now): asked again in a later run' % (
+                    run_id, cve, n))
                 continue
             note = e.code
         except ChangeError as e:
@@ -2285,6 +2367,8 @@ def focus(cfg, session, products, sources, now, ask=None, log=print):
         except IntelError as e:
             if e.code == 'budget_reached':
                 raise
+            if any(e.tokens):
+                session.spend(*e.tokens)
             silent = silent + 1 if model_trouble(e.code) else 0
             session.unjudged[i] = e.code
             log('intel: a source could not be judged (%s): %s' % (label[:80], e.code))
@@ -3054,7 +3138,8 @@ def threats(db, limit=500):
         d.update({'threat_id': r['id'], 'id': r['cve'], 'product': r['product'], 'first_seen': util.iso(r['first_seen']),
                   'last_seen': util.iso(r['last_seen']), 'status': r['status'], 'status_by': r['status_by'],
                   'exploited': bool(r['exploited']), 'affected': r['affected'], 'severity': r['severity'],
-                  'last_run': r['last_run'], 'patch_change_id': r['patch_change_id'], 'patch_note': r['patch_note']})
+                  'last_run': r['last_run'], 'patch_change_id': r['patch_change_id'], 'patch_note': r['patch_note'],
+                  'patch_state': '' if r['patch_change_id'] or r['patch_note'] else patch_state(r, d)})
         out.append(d)
     return out
 

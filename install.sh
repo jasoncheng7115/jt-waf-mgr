@@ -153,6 +153,8 @@ if [ -z "$ROOT" ]; then
     install -d -m 750 -o jtwaf -g jtwaf "$VAR/countries"
     install -d -m 750 -o jtwaf -g jtwaf "$VAR/hub"
     install -d -m 750 -o jtwaf -g jtwaf "$VAR/dns"
+    # nginx-aptrefresh writes here and starts before nginx-update-check ever ran
+    install -d -m 750 -o jtwaf -g jtwaf "$VAR/nginxup"
     # GeoIP license key: alone in its own file, readable by root and the jtwaf group only
     KEY="$ETC/maxmind-license.key"
     [ -e "$KEY" ] || { : > "$KEY"; }

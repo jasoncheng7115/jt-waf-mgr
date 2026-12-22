@@ -695,6 +695,41 @@ class TestFalsePositivesAndAlerts(AnalystBase):
         kinds = [json.loads(r['details'])['path'] for r in self.app.db.q("SELECT details FROM alerts WHERE kind='false_positive'")]
         self.assertNotIn('/serviceaccountcredentials.json', kinds)
 
+    def test_nothing_is_loosened_for_an_address_that_also_looks_for_secrets(self):
+        # the probes were answered by a rule or not blocked at all: not in the score-blocked groups, still counted
+        self.adopt()
+        for ip in ('203.0.113.60', '203.0.113.61'):
+            for _ in range(3):
+                self.fpev(path='/search', ip=ip)
+            self.fpev(path='/account', ip=ip)
+        self.fpev(path='/account', ip='203.0.113.62')               # someone else is blocked there too: judged
+        self.fpev(path='/account', ip='203.0.113.62')
+        for ip in ('203.0.113.60', '203.0.113.61'):
+            self.probes('/.env', 1, ips=(ip,))
+            self.probes('/.git/config', 1, ips=(ip,))
+        self.probes('/config.json', 1, ips=('203.0.113.62',))           # one such name alone says nothing
+        self.answer_all(fp=lambda c: {'id': c['id'], 'verdict': 'false_positive', 'confidence': 0.95, 'reason': 'search box'})
+        self.run_analyst()
+        self.assertEqual([c['path'] for c in fp_candidates_of(self.srv.seen[-1]['body'])], ['/account'])
+        skipped = json.loads(self.last_run()['skipped'])
+        self.assertEqual([(x['path'], x['sources']) for x in skipped if x['reason'] == 'probing_source'], [('/search', 2)])
+
+    def test_a_users_own_files_do_not_make_an_address_a_scanner(self):
+        # backups in a photo folder, a repository synchronised over WebDAV, names with 'aws' or 'config' in them
+        self.adopt()
+        for ip in ('203.0.113.60', '203.0.113.61'):
+            for _ in range(3):
+                self.fpev(path='/search', ip=ip)
+            for p in ('/webdav/home/photos.zip', '/webdav/home/project.7z', '/laws.pdf', '/js/config.js', '/home/repo/.git/config',
+                      '/home/repo/.env', '/backup.tar.gz', '/password.js'):
+                self.probes(p, 1, ips=(ip,))
+            self.probes('/.env', 1, ips=(ip,), status=200)              # answered with it: a page of the site itself
+            self.probes('/.env', 1, ips=(ip,))
+        self.answer_all(fp=lambda c: {'id': c['id'], 'verdict': 'false_positive', 'confidence': 0.95, 'reason': 'search box'})
+        self.run_analyst()
+        self.assertIn('/search', [c['path'] for c in fp_candidates_of(self.srv.seen[-1]['body'])])
+        self.assertEqual([x for x in json.loads(self.last_run()['skipped']) if x['reason'] == 'probing_source'], [])
+
     def test_a_verdict_that_flips_to_false_positive_is_not_acted_on(self):
         # the same requests, called an attack in one run and a false positive in the next: no exclusion, no alert
         self.adopt()

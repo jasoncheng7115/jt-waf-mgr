@@ -64,6 +64,7 @@ class Monitor:
                     ('accounts', 3600, self.check_accounts),
                     ('db', 86400, self.check_db),
                     ('nginx_module', 6 * 3600, self.check_nginx_module),
+                    ('services', 600, self.check_services),
                     ('backup', 600, self.maybe_backup)):
                 if self._stop.is_set():
                     break
@@ -93,6 +94,11 @@ class Monitor:
                             'hand_built': up.get('hand_built') or [], 'error': (st.get('load') or {}).get('error')},
                            link='/admin/system')
         return st
+
+    def check_services(self):
+        """Whether one of the program's background jobs keeps failing (services.py)."""
+        from . import services
+        return services.check(self.app)
 
     def _alert(self, key, action, ok, **details):
         """Audit row on a change of state, and a reminder every 12 hours while it stays failed."""
@@ -546,7 +552,7 @@ class Monitor:
     def check_db(self):
         r = self.db.one('PRAGMA quick_check')[0]
         self.state['db'] = {'checked_at': util.iso(time.time()), 'quick_check': r}
-        self._alert('db', 'integrity.database_failed', r == 'ok', result=str(r)[:200])
+        self._alert('db', 'integrity.database_failed', r == 'ok', quick_check=str(r)[:200])
         return self.state['db']
 
     def maybe_backup(self):
@@ -888,7 +894,12 @@ def _check_jobs(app):
     missing = [u for u, target in UNITS
                if any(os.path.exists(os.path.join(d, u)) for d in SYSTEMD_DIRS)
                and not os.path.exists(os.path.join(SYSTEMD_DIRS[0], target + '.wants', u))]
-    return _item('jobs', 'warn' if missing else 'ok', checked=len(UNITS), not_enabled=missing)
+    from . import services
+    bad = services.failing(app.db)
+    return _item('jobs', 'fail' if any(services.cannot_start(f['status']) for f in bad) else 'warn' if missing or bad else 'ok',
+                 checked=len(UNITS), not_enabled=missing,
+                 failing=['%s: %s, exit %d, x%d, since %s' % (services.unit(f['job']), f['result'], f['status'], f['fails'],
+                                                             util.iso(f['since'])) for f in bad])
 
 
 def _check_crs(app):

@@ -84,7 +84,7 @@ TOKEN='jwm_example00000_EXAMPLE-not-a-real-token'
 curl -sS -H "Authorization: Bearer $TOKEN" https://waf.example.com/api/v1/status
 ```
 
-トークンでの呼び出しはすべて監査記録に残ります（`token.used`、拒否されたときは理由付きの `token.denied`）。トークン名、
+トークンでの呼び出しはすべて監査記録に残ります（`token.used`、拒否されたときは理由付きの `token.denied`。存在しない、期限切れ、失効済みのトークンは同じアドレスから 10 分に 1 件まで）。トークン名、
 送信元アドレス、エンドポイントが記録されます。
 
 ### 2.6 セッション（参考）
@@ -161,7 +161,8 @@ curl -sS -H "Authorization: Bearer $TOKEN" https://waf.example.com/api/v1/status
 チェック項目：`nginx` (pid ファイルからマスタープロセス)、`modsecurity` (`On` は正常、`DetectionOnly` は警告、オフ
 または見つからない場合は重大)、`managed_rules` (管理ファイルが外部で変更された：重大)、`last_apply` (24 時間以内に
 適用失敗：警告)、`collector` (5 分間監査記録を読んでいない：重大)、`ip_blocks`、`program_integrity`、`audit_chain`、
-`config_changes` (24 時間以内に外部で変更：警告)、`analyst` (直近 2 回とも失敗：警告)。`metrics` はグラフ用の数値です。
+`config_changes` (24 時間以内に外部で変更：警告)、`analyst` (直近 2 回とも失敗：警告)、
+`services` (バックグラウンドジョブが起動できない、または 3 回続けて失敗：警告。`jobs` にユニット名)。`metrics` はグラフ用の数値です。
 
 ```sh
 curl -sS -H "Authorization: Bearer $TOKEN" https://waf.example.com/api/v1/health
@@ -317,7 +318,7 @@ grep -i '^x-next-cursor' headers.txt
 - **`GET /alerts/{id}`**：スコープ `changes:read`。
 
 `kind` は `attack_in_progress`、`attack_passed`、`false_positive`、`integrity`、`config_outside`、`apply_failed`、
-`backup_failed`、`auth_attack`、`crs_update`、`other` のいずれか、`severity` は `critical` または `warning` です。
+`backup_failed`、`auth_attack`、`crs_update`、`service_failing`、`other` のいずれか、`severity` は `critical` または `warning` です。
 
 ```sh
 curl -sS -H "Authorization: Bearer $TOKEN" 'https://waf.example.com/api/v1/alerts?state=open&limit=20'

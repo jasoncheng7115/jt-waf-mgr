@@ -74,7 +74,7 @@ TOKEN='jwm_example00000_EXAMPLE-not-a-real-token'
 curl -sS -H "Authorization: Bearer $TOKEN" https://waf.example.com/api/v1/status
 ```
 
-每次用權杖呼叫都會寫一筆稽核記錄（`token.used`；被拒時是 `token.denied` 並附原因），內容有權杖名稱、來源位址與端點。
+每次用權杖呼叫都會寫一筆稽核記錄（`token.used`；被拒時是 `token.denied` 並附原因；不存在、過期或已撤銷的權杖，同一位址每 10 分鐘最多一筆），內容有權杖名稱、來源位址與端點。
 
 ### 2.6 Session（參考）
 
@@ -147,7 +147,8 @@ curl -sS -H "Authorization: Bearer $TOKEN" https://waf.example.com/api/v1/status
 每分鐘問一次也沒負擔。檢查項目：`nginx` (依 pid 檔看主程序)、`modsecurity` (`On` 正常，`DetectionOnly` 警告，關閉或
 找不到是嚴重)、`managed_rules` (受管理檔案被外部修改：嚴重)、`last_apply` (24 小時內套用失敗：警告)、`collector`
 (5 分鐘沒讀稽核記錄：嚴重)、`ip_blocks`、`program_integrity`、`audit_chain`、`config_changes` (24 小時內被外部修改：
-警告)、`analyst` (最近兩次都失敗：警告)。`metrics` 是給圖表用的數字。
+警告)、`analyst` (最近兩次都失敗：警告)、
+`services` (有背景工作無法啟動，或連續失敗三次：警告；`jobs` 列出單元名稱)。`metrics` 是給圖表用的數字。
 
 ```sh
 curl -sS -H "Authorization: Bearer $TOKEN" https://waf.example.com/api/v1/health
@@ -294,7 +295,7 @@ grep -i '^x-next-cursor' headers.txt
 - **`GET /alerts/{id}`**：scope `changes:read`。
 
 `kind` 是 `attack_in_progress`、`attack_passed`、`false_positive`、`integrity`、`config_outside`、`apply_failed`、
-`backup_failed`、`auth_attack`、`crs_update`、`other` 其中之一；`severity` 是 `critical` 或 `warning`。
+`backup_failed`、`auth_attack`、`crs_update`、`service_failing`、`other` 其中之一；`severity` 是 `critical` 或 `warning`。
 
 ```sh
 curl -sS -H "Authorization: Bearer $TOKEN" 'https://waf.example.com/api/v1/alerts?state=open&limit=20'

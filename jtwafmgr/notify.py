@@ -144,6 +144,8 @@ TEXT = {
         'r.llm_truncated': '模型的回答超過輸出上限，加大上限重試到最大值仍被截斷：請換思考較少的模型，或在 LLM 伺服器關閉 JSON 回答的思考。',
         'r.intel_patched': '虛擬修補 (規則 {rule}) 已在封鎖這種攻擊。',
         'r.crs_update': 'OWASP CRS {v} 已下載並驗證 (目前安裝 {installed})：請在 CRS 頁用沙箱比對後提出並核准。',
+        'r.service_failing': '背景工作 {service} 已連續失敗 {n} 次 ({result}，結束代碼 {status})，從 {since} 開始。它負責的事目前沒有在做。請在這台主機執行 journalctl -u {service} 看原因。',
+        'r.service_cannot_start': '背景工作 {service} 無法啟動 ({result}，結束代碼 {status})，從 {since} 開始：systemd 根本沒有執行到程式，再試也一樣。請在這台主機執行 journalctl -u {service} 看原因。',
         'r.blocks_full': 'IP 封鎖清單已滿 ({max} 筆)，新的封鎖會被拒絕。',
         'r.blocks_apply_failed': 'IP 封鎖清單寫入失敗：{summary}',
         'r.countries_apply_failed': '國家清單寫入失敗：{summary}',
@@ -196,7 +198,7 @@ TEXT = {
         'dir.tighten': '加強', 'dir.loosen': '放寬', 'dir.neutral': '不變',
         'k.attack_in_progress': '攻擊進行中', 'k.attack_passed': '攻擊可能沒被封鎖', 'k.false_positive': '誤判影響使用者',
         'k.integrity': '完整性問題', 'k.config_outside': '設定被外部修改', 'k.apply_failed': '套用失敗',
-        'k.backup_failed': '備份失敗', 'k.auth_attack': '驗證遭到攻擊', 'k.other': '其他',
+        'k.backup_failed': '備份失敗', 'k.auth_attack': '驗證遭到攻擊', 'k.other': '其他', 'k.service_failing': '背景工作失敗',
     },
     'en': {
         'alert.created': 'New alert to follow up: {kind}',
@@ -259,6 +261,8 @@ TEXT = {
         'r.llm_truncated': 'The model\'s answer went past the output limit and was still cut short at the largest limit: use a model that thinks less, or turn thinking off for JSON answers on the LLM server.',
         'r.intel_patched': 'A virtual patch (rule {rule}) already refuses the attack.',
         'r.crs_update': 'OWASP CRS {v} is downloaded and verified (installed: {installed}); compare it in the sandbox and approve it on the CRS page.',
+        'r.service_failing': 'The background job {service} has failed {n} times in a row ({result}, exit status {status}), since {since}. What it does is not being done. See why with journalctl -u {service} on this host.',
+        'r.service_cannot_start': 'The background job {service} cannot start ({result}, exit status {status}), since {since}: systemd never ran the program, so trying again changes nothing. See why with journalctl -u {service} on this host.',
         'r.blocks_full': 'The IP block list is full ({max}); new blocks are refused.',
         'r.blocks_apply_failed': 'The IP block list could not be written: {summary}',
         'r.countries_apply_failed': 'The country lists could not be written: {summary}',
@@ -270,7 +274,7 @@ TEXT = {
         'r.intel_distro': '{cve} in {sw} is exploited in the wild, but this is a distribution\'s package: fixes are often backported without changing the upstream version, and no change log on this host confirms it; check the distribution\'s security advisory.',
         'r.nginx_security': 'nginx {v} has {n} security issue(s) in features this configuration uses ({cves}). WAF rules cannot refuse these: update nginx.{ready}',
         'r.nginx_ready': ' The update to {v} is ready (the ModSecurity module was verified with it).',
-        'r.backend_security': 'The back-end host of {sites} runs nginx {v}, which nginx.org lists with {n} security issue(s) ({cves}). that host is not updated from here: update nginx there; a distribution package may already carry the fixes (see its advisories).',
+        'r.backend_security': 'The back-end host of {sites} runs nginx {v}, which nginx.org lists with {n} security issue(s) ({cves}). That host is not updated from here: update nginx there; a distribution package may already carry the fixes (see its advisories).',
         'r.intel_patch': '{cve} in {sw} is exploited in the wild and {affects}{vu}, but the precaution rule is not in force: update the software, or decide on a rule.',
         'r.intel_remove': '{product} is now {now} (it was {was} when the precaution rule for {cve} was written): check that the update fixes it, then remove rule {rule_id}.',
         'f.conditions': 'Conditions',
@@ -312,7 +316,7 @@ TEXT = {
         'k.attack_in_progress': 'attack in progress', 'k.attack_passed': 'attack may have passed',
         'k.false_positive': 'false positive affecting users', 'k.integrity': 'integrity problem',
         'k.config_outside': 'configuration changed outside', 'k.apply_failed': 'apply failed',
-        'k.backup_failed': 'backup failed', 'k.auth_attack': 'attack on sign-in', 'k.other': 'other',
+        'k.backup_failed': 'backup failed', 'k.auth_attack': 'attack on sign-in', 'k.other': 'other', 'k.service_failing': 'background job failing',
     },
     'ja': {
         'alert.created': '新しい対応待ちアラート：{kind}',
@@ -375,6 +379,8 @@ TEXT = {
         'r.llm_truncated': 'モデルの回答が出力の上限を超え、最大の上限でも切れました。考える量の少ないモデルに替えるか、LLM サーバーで JSON 回答時の思考を無効にしてください。',
         'r.intel_patched': '仮想パッチ (ルール {rule}) がこの攻撃をすでに拒否しています。',
         'r.crs_update': 'OWASP CRS {v} をダウンロードして検証しました (インストール済み：{installed})。CRS ページのサンドボックスで比較し、承認してください。',
+        'r.service_failing': 'バックグラウンドジョブ {service} が {since} から {n} 回続けて失敗しています ({result}、終了コード {status})。このジョブの処理は行われていません。このホストで journalctl -u {service} を実行して原因を確認してください。',
+        'r.service_cannot_start': 'バックグラウンドジョブ {service} が {since} から起動できません ({result}、終了コード {status})。systemd がプログラムを実行していないため、再試行しても変わりません。このホストで journalctl -u {service} を実行して原因を確認してください。',
         'r.blocks_full': 'IP ブロックリストが上限 ({max} 件) に達しました。新しいブロックは拒否されます。',
         'r.blocks_apply_failed': 'IP ブロックリストを書き込めませんでした：{summary}',
         'r.countries_apply_failed': '国リストを書き込めませんでした：{summary}',
@@ -428,7 +434,7 @@ TEXT = {
         'k.attack_in_progress': '攻撃が進行中', 'k.attack_passed': '攻撃が防がれていない可能性',
         'k.false_positive': '誤検知が利用者に影響', 'k.integrity': '完全性の問題', 'k.config_outside': '設定の外部変更',
         'k.apply_failed': '適用失敗', 'k.backup_failed': 'バックアップ失敗', 'k.auth_attack': '認証への攻撃',
-        'k.other': 'その他',
+        'k.other': 'その他', 'k.service_failing': 'バックグラウンドジョブの失敗',
     },
 }
 
@@ -642,7 +648,8 @@ ALERT_MSGS = ('intel_urgent', 'intel_check', 'intel_patch', 'intel_remove', 'int
 
 # system alerts worded in the notification language (0.5.43); alerts raised before that carry no "msg": the ones
 # whose values are there are worded from them by kind
-SYSTEM_MSGS = ('crs_update', 'blocks_full', 'blocks_apply_failed', 'countries_apply_failed', 'traffic_spike', 'traffic_errors')
+SYSTEM_MSGS = ('crs_update', 'blocks_full', 'blocks_apply_failed', 'countries_apply_failed', 'traffic_spike', 'traffic_errors',
+               'service_failing', 'service_cannot_start')
 SYSTEM_KINDS = {'crs_update': ('crs_update', 'version'), 'traffic_spike': ('traffic_spike', 'requests'),
                 'traffic_errors': ('traffic_errors', 'requests')}      # kind: (message, a value it needs)
 
@@ -658,6 +665,9 @@ def system_text(lang, msg, d):
     if msg == 'traffic_spike':
         return _t(lang, 'r.traffic_spike', at=hm, n=_v(d.get('requests'), 12), usual=_v(round(float(d.get('usual') or 0)), 12),
                   factor=_v(d.get('factor'), 12))
+    if msg in ('service_failing', 'service_cannot_start'):
+        return _t(lang, 'r.' + msg, service=_v(d.get('service'), 60), n=_v(d.get('fails'), 8), result=_v(d.get('result'), 40),
+                  status=_v(d.get('exit_status'), 8), since=_v(str(d.get('since') or '')[:16].replace('T', ' '), 20))
     return _t(lang, 'r.traffic_errors', at=hm, n=_v(d.get('requests'), 12), s5xx=_v(d.get('s5xx'), 12),
               percent=_v(d.get('percent'), 8))
 

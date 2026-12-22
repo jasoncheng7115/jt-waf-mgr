@@ -372,6 +372,25 @@ class TestMonitor(unittest.TestCase):
     def tearDown(self):
         self.env.cleanup()
 
+    def test_database_check_failure_is_recorded(self):
+        """A damaged database must leave an audit record: the detail once had the name of a fixed field (`result`), so
+        writing it raised TypeError and only a monitor_error notice came out."""
+        m = self.app.monitor
+        real = m.db.one
+
+        def one(sql, *a):
+            return ('*** in database main *** page 7 is never used',) if 'quick_check' in sql else real(sql, *a)
+        m.db.one = one
+        try:
+            m.check_db()
+        finally:
+            m.db.one = real
+        m.check_db()
+        rows = {r['action']: r for r in self.app.db.q("SELECT * FROM audit WHERE action LIKE 'integrity.database_failed%'")}
+        self.assertEqual(rows['integrity.database_failed']['result'], 'failed')
+        self.assertIn('page 7', rows['integrity.database_failed']['details'])
+        self.assertEqual(rows['integrity.database_failed_recovered']['result'], 'ok')
+
     def test_backup_and_verify(self):
         mon = self.app.monitor
         self.app.audit.log('test.action', 'alice')

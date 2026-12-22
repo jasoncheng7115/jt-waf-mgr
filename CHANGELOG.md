@@ -2,6 +2,20 @@
 
 **English** · [繁體中文](CHANGELOG_zh-TW.md) · [日本語](CHANGELOG_ja.md)
 
+## 0.5.61 (2026-12-23)
+
+- Background jobs: one that keeps failing is now said. An alert (and a notification), the system check and the health API name the job, since when and how it ended: at once when systemd cannot even start it, otherwise after three failed runs in a row, or two a day apart; an event analysis or a threat intelligence search stopped at its time limit counts too. The alert is handled by itself once the job runs again. Before, a job that never started left no trace on any page.
+- New installations: the check for nginx updates never ran, because its directory was not created (systemd: status 226/NAMESPACE). `install.sh` creates it now; an upgrade to this version repairs it.
+- Threat intelligence:
+  - Questions to an OpenAI-compatible LLM server now carry a limit for the length of the answer. On a real site a model wrote on without end (39,583 tokens for one small question) until the 10-minute timeout, and with only one slot on the server every other question waited behind it. A server that has no room for the limit is asked again without it. A question whose answer gets too long is asked once more with other settings; after three runs without a usable answer the vulnerability says so.
+  - A vulnerability with no virtual patch now says why: written at the next search, not needed (the version here is not affected), not exploited or critical, the attack is not in the request, or the advisory does not say where the attack is.
+  - A vulnerability in HTTP/2 or HTTP/3 that the distribution's nginx package has fixed already (a backported fix) no longer leads to a proposal to switch the protocol off.
+- Event analysis: when every outside address behind some blocked requests also asked for at least two files that only attackers look for at the top of a site (such as /.env and /.git/config) in the last two days, those requests are never treated as a false positive, and no exclusion is proposed for them. Requests from inside are judged as before.
+- Audit trail:
+  - A failed database check now writes its record (`integrity.database_failed`). Before, writing it failed.
+  - A call with an unknown, malformed, expired or revoked API token now writes `token.denied` with the reason, at most once every 10 minutes for the same address and token.
+  - `waf.paused` now carries the severity `warning`, for SIEM rules.
+
 ## 0.5.60 (2026-12-22)
 
 - Threat intelligence, a slow or silent LLM server no longer leaves a serious vulnerability without a rule:

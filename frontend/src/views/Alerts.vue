@@ -158,7 +158,8 @@ function kindText(r) { return tOr('alerts.kind.' + r.kind, r.kind) }
 // reason is the English one, kept for the audit trail)
 const MSGS = ['intel_urgent', 'intel_check', 'intel_patch', 'intel_remove', 'intel_elsewhere', 'intel_built_on', 'intel_tech_hit', 'intel_distro', 'intel_release', 'intel_search_empty']
 // system alerts (0.5.43) carry a message key too; older ones are worded from their values by kind
-const SYS_MSGS = ['crs_update', 'blocks_full', 'blocks_apply_failed', 'countries_apply_failed', 'traffic_spike', 'traffic_errors']
+const SYS_MSGS = ['crs_update', 'blocks_full', 'blocks_apply_failed', 'countries_apply_failed', 'traffic_spike', 'traffic_errors',
+  'service_failing', 'service_cannot_start']
 const SYS_KINDS = { crs_update: ['crs_update', 'version'], traffic_spike: ['traffic_spike', 'requests'], traffic_errors: ['traffic_errors', 'requests'] }
 function sysMsg(r) {
   const d = r.details || {}
@@ -173,6 +174,10 @@ function sysText(m, d) {
   if (m === 'blocks_apply_failed' || m === 'countries_apply_failed') return t('alerts.' + m, { summary: String(d.summary || '') })
   if (m === 'traffic_spike') {
     return t('alerts.traffic_spike', { at: hm, n: String(d.requests ?? ''), usual: String(Math.round(Number(d.usual) || 0)), factor: String(d.factor ?? '') })
+  }
+  if (m === 'service_failing' || m === 'service_cannot_start') {
+    return t('alerts.' + m, { service: String(d.service || ''), n: String(d.fails ?? ''), result: String(d.result || ''),
+      status: String(d.exit_status ?? ''), since: String(d.since || '').slice(0, 16).replace('T', ' ') })
   }
   return t('alerts.traffic_errors', { at: hm, n: String(d.requests ?? ''), s5xx: String(d.s5xx ?? ''), percent: String(d.percent ?? '') })
 }

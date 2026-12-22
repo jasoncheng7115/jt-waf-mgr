@@ -231,6 +231,11 @@ alerts.raise_alert(app.db, app.audit, 'intel', 'backend_security', 'warning', 'n
                     'msg': 'backend_security', 'installed': '1.22.1', 'sites': ['files.example.com'], 'cves': ['CVE-2099-0002'],
                     'issues': [{'title': 'Memory corruption in HTTP/2 flow control', 'severity': 'major', 'cves': ['CVE-2099-0002']}],
                     'fixed_in': ['1.30.7+']}, link='/intel')
+# 0.5.61: a background job that cannot start
+alerts.raise_alert(app.db, app.audit, 'system', 'service_failing', 'warning', 'service:nginxup',
+                   {'reason': 'the background job jt-waf-mgr-nginxup.service cannot start (exit-code, exit status 226)',
+                    'msg': 'service_cannot_start', 'service': 'jt-waf-mgr-nginxup.service', 'job': 'nginxup', 'fails': 1,
+                    'result': 'exit-code', 'exit_status': 226, 'since': util.iso(now - 7200)}, link='/admin/system')
 _th = [{'id': 'CVE-2026-90001', 'product': 'Keycloak', 'our_version': '26.0.5', 'summary': 'Example: a crafted redirect_uri lets an attacker take over a session.',
         'affected_versions': '< 26.0.7', 'fixed_version': '26.0.7', 'affected': 'yes', 'exploited': True, 'exploited_evidence': 'Example KEV entry',
         'severity': 'critical', 'attack_vector': 'url', 'request_pattern': 'GET /realms/*/protocol/openid-connect/auth with redirect_uri containing a second scheme',

@@ -72,7 +72,7 @@ example data (never real records; nothing is queued or audited):
 `{items: [Alert], next_cursor, counts: {open, critical}}`; `GET /alerts/counts`; `GET /alerts/{id}`
 ```json
 {"id": 3, "created_at": "…", "last_seen": "…", "source": "analyst|system",
- "kind": "attack_in_progress|attack_passed|false_positive|integrity|config_outside|apply_failed|backup_failed|auth_attack|other",
+ "kind": "attack_in_progress|attack_passed|false_positive|integrity|config_outside|apply_failed|backup_failed|auth_attack|service_failing|other",
  "severity": "critical|warning", "count": 2, "details": {"host": "…", "path": "…", "reason": "…", "change_id": 9},
  "link": "/changes/9", "state": "open|handled", "handled_by": null, "handled_at": null, "note": "", "summary": "…"}
 ```

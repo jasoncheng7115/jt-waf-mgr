@@ -149,6 +149,9 @@ async function audit(page, where) {
   // 0.5.43: a system alert (CRS update) in the interface language, not the stored English reason
   ok(/OWASP CRS 4\.31\.0 已下載並驗證 \(目前安裝 4\.30\.0\)/.test(await page.locator('main').innerText()) &&
      !/downloaded and verified/.test(await page.locator('main').innerText()), 'alerts: a CRS update alert is worded in Chinese');
+  // 0.5.61: a background job that cannot start is named, in the interface language, with the way to see why
+  ok(/背景工作 jt-waf-mgr-nginxup\.service 無法啟動 \(exit-code，結束代碼 226\).*journalctl -u jt-waf-mgr-nginxup\.service/.test(await page.locator('main').innerText()) &&
+     !/the background job/.test(await page.locator('main').innerText()), 'alerts: a background job that cannot start is worded');
   await page.locator('.rowacts button:has-text("草擬")').first().click();
   await page.waitForURL((u) => u.pathname === '/changes/new', { timeout: 10000 }).catch(() => {});
   ok(new URL(page.url()).pathname === '/changes/new', 'alert drafts a change');
@@ -177,6 +180,8 @@ async function audit(page, where) {
   ok(!(await page.locator('main').innerText()).includes('security advisory in'), 'change list: the system\'s reasons in Chinese');
   // the nginx advisories: one aligned row each (title, severity and CVE columns start at the same place)
   await page.goto(base + '/nginx-update', { waitUntil: 'networkidle' });
+  // (a busy host draws the page after the network has gone quiet: wait for it, the checks below still fail without it)
+  await page.locator('.secissues li').first().waitFor({ timeout: 20000 }).catch(() => {});
   ok(await page.locator('.nginxsafety button:has-text("提出退回上一版")').count() === 1, 'nginx updates page offers the way back (0.5.1)');
   ok(await page.locator('.nginxsafety button:has-text("下載備份"):disabled').count() === 1, 'backup download waits for a one-time code');
   const cols = await page.evaluate(() => [...document.querySelectorAll('.secissues li')].map((li) =>
@@ -342,6 +347,7 @@ async function audit(page, where) {
   }
   // the blocked page: a card for every site at once, a column for one site at a time
   await page.goto(base + '/vhosts', { waitUntil: 'networkidle' });
+  await page.locator('#blocked-page').waitFor({ timeout: 20000 }).catch(() => {});
   ok(await page.locator('#blocked-page').count() === 1, 'sites: blocked page card');
   const allBtn = page.locator('#blocked-page button.primary');
   if (await allBtn.count()) {

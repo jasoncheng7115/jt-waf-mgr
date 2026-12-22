@@ -127,7 +127,7 @@
                     <dt>{{ t('intel.patch') }}</dt><dd>
                       <RouterLink v-if="row.patch_change_id" :to="'/changes/' + row.patch_change_id">{{ t('intel.patch_change', { id: row.patch_change_id }) }}</RouterLink>
                       <span v-else-if="row.patch_note" class="muted">{{ tOr('intel.patch_note.' + row.patch_note, row.patch_note) }}</span>
-                      <span v-else class="muted">{{ ['url', 'header'].includes(row.attack_vector) ? t('intel.patch_pending') : t('intel.patch_none') }}</span></dd>
+                      <span v-else class="muted">{{ tOr('intel.patch_state.' + (row.patch_state || 'other'), t('intel.patch_none')) }}</span></dd>
                   </dl>
                 </div>
                 <div class="thd-panel">
