@@ -864,6 +864,10 @@ class Workflow:
             spec['staged']['tarball_path'] = os.path.join(os.path.dirname(staged['path']), staged['tarball'])
         elif version not in loc['versions']:
             raise ChangeError('crs_not_on_host', 409)
+        if loc and mode != 'first_install':
+            # files changed on this host stay behind with the version in use: the approver sees which (0.5.63)
+            to = spec['staged']['path'] if mode == 'install' else loc['versions'][version]
+            spec['local_edits'] = (crsupdate.local_edits(loc['target'], to) or [])[:50]
         t = util.now()
         with self.db.tx() as c:
             cid = c.execute('INSERT INTO changes(op, kind, spec, direction, state, reason, proposed_by, created_at, updated_at) '

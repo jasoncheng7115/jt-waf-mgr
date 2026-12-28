@@ -94,6 +94,9 @@
         </div>
       </section>
 
+      <!-- 0.5.63: a CRS switch leaves files edited on this host behind -->
+      <CrsEdits v-if="c.op === 'crs' && c.spec && c.spec.local_edits && c.spec.local_edits.length" :items="c.spec.local_edits" :to="String(c.spec.to || '')" />
+
       <!-- 0.5.62: did the exclusion do its job? -->
       <section v-if="c.after_apply" id="after-apply" class="card" :class="c.after_apply.after ? 'attention' : ''">
         <h2><Icon name="verify" /> {{ t('change.after.title') }}</h2>
@@ -152,6 +155,7 @@ import TestCases from '../components/TestCases.vue'
 import Icon from '../components/Icon.vue'
 import ProposerTag from '../components/ProposerTag.vue'
 import FlowSteps from '../components/FlowSteps.vue'
+import CrsEdits from '../components/CrsEdits.vue'
 import DataTable from '../components/DataTable.vue'
 
 const props = defineProps({ id: { type: String, required: true } })

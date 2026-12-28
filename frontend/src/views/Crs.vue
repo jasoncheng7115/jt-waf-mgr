@@ -77,6 +77,7 @@
         <p v-if="upd.manage && upd.external_updater" class="alert warn">{{ t('crsupd.external', { path: safeText(upd.external_updater, 200) }) }}</p>
         <p v-if="upd.location && !upd.location.link" class="alert info">{{ t('crsupd.not_link') }}</p>
         <p v-if="st.state === 'error'" class="alert error">{{ safeText(st.error, 300) }}</p>
+        <CrsEdits v-if="upd.local_edits && upd.local_edits.length" :items="upd.local_edits" :to="(st.staged && st.staged.version) || ''" />
         <!-- switching: a change (sandbox comparison of both versions, a person approves, the root program switches) -->
         <div v-if="canPropose && switchTargets.length" class="crsswitch">
           <label class="field"><span>{{ t('crsupd.reason') }}</span>
@@ -153,6 +154,7 @@ import Spinner from '../components/Spinner.vue'
 import FlowSteps from '../components/FlowSteps.vue'
 import Meter from '../components/charts/Meter.vue'
 import HBars from '../components/charts/HBars.vue'
+import CrsEdits from '../components/CrsEdits.vue'
 import { tOr } from '../i18n.js'
 import { uploadInParts } from '../upload.js'
 

@@ -47,6 +47,46 @@ class _Keys:
                 'manifest_sha256': man, 'files': 2, 'verified_at': 'x'}
 
 
+class TestLocalEdits(unittest.TestCase):
+    """0.5.63: a file of the CRS in use that was edited on this host is named before a switch leaves it behind."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='jtwaf-crse-')
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.t = time.time() - 40 * 86400
+        self.old, self.new = os.path.join(self.d, 'crs-4.30.0'), os.path.join(self.d, 'crs-4.31.0')
+        for p, lines in ((self.old, ['.git/', '.tools/']), (self.new, ['.git/', '.tools/', '.newtool/'])):
+            os.makedirs(os.path.join(p, 'rules'))
+            for i in range(9):
+                self.write(p, 'rules/R%d.conf' % i, '# rule %d\n' % i)
+            self.write(p, 'rules/lfi-os-files.data', '# comment\n' + '\n'.join(lines) + '\n')
+
+    def write(self, p, rel, text, at=None):
+        f = os.path.join(p, rel)
+        with open(f, 'w') as fh:
+            fh.write(text)
+        os.utime(f, (at or self.t, at or self.t))
+
+    def test_untouched(self):
+        self.assertEqual(crsupdate.local_edits(self.old, self.new), [])
+
+    def test_a_line_taken_out_comes_back(self):
+        self.write(self.old, 'rules/lfi-os-files.data', '# comment\n.git/\n.own/\n', self.t + 9 * 86400)
+        (e,) = crsupdate.local_edits(self.old, self.new)
+        self.assertEqual((e['file'], e['back'], e['lost'], e['gone']),
+                         ('rules/lfi-os-files.data', ['.tools/', '.newtool/'], ['.own/'], False))
+        self.assertNotIn('back', crsupdate.local_edits(self.old)[0])               # no version to compare with
+
+    def test_a_file_of_ones_own_is_gone_after_the_switch(self):
+        self.write(self.old, 'rules/zz-own.conf', '# own\n', self.t + 86400)
+        self.assertEqual([(e['file'], e['gone']) for e in crsupdate.local_edits(self.old, self.new)], [('rules/zz-own.conf', True)])
+
+    def test_files_without_a_common_time_tell_nothing(self):
+        for i in range(9):
+            self.write(self.old, 'rules/R%d.conf' % i, 'x', self.t + i * 86400)
+        self.assertIsNone(crsupdate.local_edits(self.old, self.new))
+
+
 class TestCrsChange(_Keys, unittest.TestCase):
     def setUp(self):
         self.env = TempEnv()

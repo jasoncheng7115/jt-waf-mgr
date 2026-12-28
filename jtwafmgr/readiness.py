@@ -14,6 +14,8 @@ Only reads the configuration and files already loaded; cheap enough for every da
 """
 import os
 
+from . import util
+
 APPLY_PATH = '/etc/systemd/system/multi-user.target.wants/jt-waf-mgr-apply.path'
 
 
@@ -119,6 +121,31 @@ def _crs_item(app):
     return _item('crs_missing', 'important', '/crs')
 
 
+OUTSIDE_MIN = 20            # requests from outside in 7 days: fewer is a stray probe
+
+
+def _sites_without_waf(app, servers):
+    """0.5.63: named sites without ModSecurity that everybody (or a whole country) can reach and that did get requests
+    from outside: a site added later is easily forgotten. Not listed: sites for the internal network or a few addresses,
+    and those with an access check the configuration reader does not understand (often exactly that)."""
+    try:
+        rows = app.db.q('SELECT host, SUM(external) n FROM traffic_hourly WHERE hour >= ? GROUP BY host',
+                        (util.now() - 7 * 86400,))
+    except Exception:          # noqa: BLE001 -- no request statistics: nothing to tell
+        return []
+    outside = {r['host'].lower(): r['n'] or 0 for r in rows}
+    on = {x.lower() for s in servers if s.get('waf') in ('on', 'block') for x in s.get('server_names') or []}
+    out = []
+    for s in servers:
+        if s.get('waf') in ('on', 'block') or s.get('redirect_only') or s.get('reach') not in ('open', 'country'):
+            continue
+        for x in s.get('server_names') or []:
+            x = x.lower()
+            if x and x != '_' and x not in on and x not in out and outside.get(x, 0) >= OUTSIDE_MIN:
+                out.append(x)
+    return out
+
+
 def _single_admin_needed(app):
     """One person can approve (no second approver or admin) and the proposer may not approve their own change: every
     change waits for ever."""
@@ -157,6 +184,10 @@ def items(app, installed=None):
         waf_site = any(s.get('waf') in ('on', 'block') for s in servers)
         if servers and not waf_site:
             out.append(_item('no_waf_site', 'important', '/vhosts'))
+        elif waf_site:
+            off = _sites_without_waf(app, servers)
+            if off:
+                out.append(_item('sites_no_waf', 'important', '/vhosts', hosts=', '.join(off[:5]), n=len(off)))
     if crs_ok and adopted and waf_site:
         sb = _scoreblock_item(app)
         if sb:

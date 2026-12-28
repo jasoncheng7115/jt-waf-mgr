@@ -2,6 +2,7 @@
 Synthetic data only."""
 import os
 import tempfile
+import time
 import unittest
 
 from jtwafmgr import readiness
@@ -55,6 +56,20 @@ class TestReadiness(unittest.TestCase):
             c[sec]['enabled'] = True
         self.assertEqual(keys(readiness.items(self.app, installed=False)), ['not_adopted']
                          if not self.app.workflow.managed.adopted() else [])
+
+    def test_sites_without_the_waf_that_the_outside_uses(self):
+        # 0.5.63: named only when anybody can reach the site and somebody from outside did
+        def sv(name, waf='off', reach='open', **kw):
+            return dict({'server_names': [name], 'waf': waf, 'reach': reach, 'redirect_only': False}, **kw)
+        servers = [sv('new.example.com'), sv('tw.example.com', reach='country'), sv('quiet.example.com'),
+                   sv('lan.example.com', reach='internal'), sv('odd.example.com', reach='restricted'),
+                   sv('www.example.com', waf='on'), sv('www.example.com'), sv('_'), sv('old.example.com', redirect_only=True)]
+        hour = int(time.time() // 3600) * 3600
+        for s in servers:
+            h = s['server_names'][0]
+            self.app.db.x('INSERT OR REPLACE INTO traffic_hourly(hour, host, total, external) VALUES (?,?,?,?)',
+                          (hour, h, 100, 3 if h.startswith('quiet') else 90))
+        self.assertEqual(readiness._sites_without_waf(self.app, servers), ['new.example.com', 'tw.example.com'])
 
     def test_no_crs_and_no_waf_site(self):
         with tempfile.TemporaryDirectory() as d:

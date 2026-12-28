@@ -11,6 +11,10 @@ PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 cp -r "$TOP/tests/fixtures/site" "$W/site"
 mkdir -p "$W/nginx-blocks" && : > "$W/nginx-blocks/blocked-ips.conf"
 sed -i "0,/include mime.types;/s||include mime.types;\n    include $W/nginx-blocks/blocked-ips.conf;|" "$W/site/nginx.conf"
+# 0.5.63: a CRS whose files share a time, one of them edited on this host later
+for n in 1 2 3 4 5 6; do printf '.git/\n.svn/\n' > "$W/site/modsec/crs-4.30.0/rules/list-$n.data"; done
+find "$W/site/modsec/crs-4.30.0" -type f -exec touch -d '40 days ago' {} +
+printf '.svn/\n' > "$W/site/modsec/crs-4.30.0/rules/list-3.data"
 cat > "$W/config.toml" <<CONF
 [node]
 id = "waf1"
@@ -82,7 +86,7 @@ python3 "$HERE/setup.py" "$W" >/dev/null
 echo "$PORT" > "$W/port"
 cd "$TOP" && PYTHONDONTWRITEBYTECODE=1 python3 -m jtwafmgr --config "$W/config.toml" serve > "$W/server.log" 2>&1 &
 SRV=$!
-trap 'kill $SRV 2>/dev/null; rm -rf "$W"' EXIT
+trap 'kill $SRV 2>/dev/null; cp "$W/server.log" "$SHOTS/" 2>/dev/null; rm -rf "$W"' EXIT
 sleep 2
 if [ "${E2E_ONLY_SECURITY:-0}" != 1 ]; then node "$HERE/e2e.cjs" "$W" "$SHOTS"; fi
 # the project site (docs/*.html) in a browser, every language: no script error, buttons with text, language switch

@@ -2,6 +2,12 @@
 
 **English** · [繁體中文](CHANGELOG_zh-TW.md) · [日本語](CHANGELOG_ja.md)
 
+## 0.5.63 (2026-12-29)
+
+- OWASP CRS: before a switch to another version, the CRS page and the change list the files of the version in use that were edited on this host, and which list entries would come back or be gone. Before, such edits were left behind without a word: an entry taken out because it refused normal use would refuse it again. Recognised by the file times.
+- Dashboard: names the sites that are open to the outside, had requests from outside in the last 7 days and have no WAF. Sites for the internal network, and those with an access check that cannot be read, are not listed.
+- Exclusions: the alert "still refused after the exclusion" is only about the last 24 hours. The first check after the upgrade to 0.5.62 could report refusals of days ago that a later exclusion had already ended; the change page still shows them.
+
 ## 0.5.62 (2026-12-29)
 
 - Exclusions for false positives:

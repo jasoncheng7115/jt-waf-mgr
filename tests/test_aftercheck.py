@@ -65,6 +65,16 @@ class TestAfter(Base):
         self.event(at + 900)
         self.assertIn(cid, aftercheck.check(self.app, self.now))                    # ... until a new request is refused
 
+    def test_an_old_refusal_is_on_the_change_page_but_no_alert(self):
+        at = self.now - 4 * 86400
+        self.event(at - 600)
+        cid = self.change(at)
+        self.event(at + 600)                                                # ended by a later exclusion, days ago
+        self.assertEqual(self.rep(cid)['after'], 1)
+        self.assertEqual(aftercheck.check(self.app, self.now), [])
+        self.event(self.now - 60)
+        self.assertEqual(aftercheck.check(self.app, self.now), [cid])
+
     def test_not_the_false_positive_coming_back(self):
         at = self.now - 3600
         self.event(at - 600)

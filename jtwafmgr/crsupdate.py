@@ -195,6 +195,59 @@ def manifest(path):
     return out
 
 
+EDIT_MARGIN = 3600          # seconds after the rest of the files were written
+DIFF_LINES = 20
+
+
+def local_edits(path, other=None):
+    """Files of the CRS in use that somebody changed on this host (0.5.63): a switch to another version leaves them
+    behind without a word -- a line taken out of a list because it blocked normal use would block again.
+
+    The files of one version are written together; one written more than EDIT_MARGIN after the others was edited (there
+    is no original of the version in use to compare with). When the files do not share a time, nothing can be told:
+    None. other: the version to switch to; for a list (*.data) also the lines only one side has -- the difference of
+    the releases is in there too.
+    [{'file', 'at', 'back': [lines that come back], 'back_n', 'lost': [lines that go], 'lost_n', 'gone': bool}]"""
+    files = []
+    for root, dirs, names in os.walk(path):
+        dirs.sort()
+        for f in sorted(names):
+            full = os.path.join(root, f)
+            try:
+                files.append((os.stat(full).st_mtime, os.path.relpath(full, path)))
+            except OSError:
+                continue
+    if len(files) < 5:
+        return None
+    times = sorted(t for t, _ in files)
+    mid = times[len(times) // 2]
+    if sum(1 for t in times if abs(t - mid) <= EDIT_MARGIN) < 0.8 * len(times):
+        return None
+    out = []
+    for t, rel in files:
+        if t <= mid + EDIT_MARGIN:
+            continue
+        item = {'file': rel, 'at': util.iso(t)}
+        if other:
+            item['gone'] = not os.path.isfile(os.path.join(other, rel))
+            if rel.endswith('.data') and not item['gone']:
+                a, b = _data_lines(os.path.join(path, rel)), _data_lines(os.path.join(other, rel))
+                if a is not None and b is not None:
+                    back, lost = [x for x in b if x not in set(a)], [x for x in a if x not in set(b)]
+                    item.update(back=back[:DIFF_LINES], back_n=len(back), lost=lost[:DIFF_LINES], lost_n=len(lost))
+        out.append(item)
+    return out
+
+
+def _data_lines(path):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as fh:
+            text = fh.read(4 * 1024 * 1024)
+    except OSError:
+        return None
+    return [util.clip(x.strip(), 200) for x in text.splitlines() if x.strip() and not x.lstrip().startswith('#')]
+
+
 def status_path(cfg):
     return os.path.join(cfg['crs']['dir'], STATUS)
 

@@ -1299,7 +1299,10 @@ def crs_updates(app, req):
     from .. import crsupdate
     st = crsupdate.read_status(app.cfg)
     loc = crsupdate.location(app.site)
+    staged = (st.get('staged') or {}).get('path')
+    edits = crsupdate.local_edits(loc['target'], staged if staged and os.path.isdir(staged) else None) if loc else None
     return json_response(200, {'manage': bool(app.cfg['crs']['manage']), 'wait_days': app.cfg['crs']['wait_days'],
+                               'local_edits': edits or [],
                                'external_updater': crsupdate.external_updater(),
                                'location': {k: loc[k] for k in ('path', 'link', 'target', 'version')} if loc else None,
                                'versions': sorted((loc or {}).get('versions', {}), key=crsupdate.vtuple),

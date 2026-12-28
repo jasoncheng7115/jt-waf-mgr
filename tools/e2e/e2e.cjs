@@ -41,6 +41,49 @@ async function rawKeys(page, where) {
   return txt;
 }
 
+// The release host is shared and can be busy (load 40 on 10 cores). Playwright's 'networkidle' is half a second without a
+// request: on a busy host that passes before the page's script has asked for its data, and the check reads an empty page
+// (0.5.63). So: a page is loaded when it has drawn ten more times with no API request open or started meanwhile -- the
+// page's own progress, not the clock -- and waits are longer when the host is slow. What is checked stays the same.
+const os = require('os');
+const slow = () => Math.min(3, Math.max(1, os.loadavg()[0] / os.cpus().length));
+function patientPage(page) {
+  if (page.__patient) return page;
+  page.__patient = true;
+  page.setDefaultTimeout(90000);
+  const api = new Set(); let started = 0;
+  page.on('request', (q) => { if (q.url().includes('/api/')) { api.add(q); started++; } });
+  for (const k of ['requestfinished', 'requestfailed']) page.on(k, (q) => api.delete(q));
+  page.on('framenavigated', (f) => { if (f === page.mainFrame()) api.clear(); });
+  const settled = async () => {
+    const end = Date.now() + 45000;
+    while (Date.now() < end) {
+      const n = started;
+      await page.evaluate(() => new Promise((r) => { let i = 0; const f = () => (++i > 10 ? r() : setTimeout(() => requestAnimationFrame(f), 15)); f(); })).catch(() => {});
+      if (n === started && !api.size) return;
+    }
+  };
+  for (const how of ['goto', 'reload']) {
+    const go = page[how].bind(page);
+    page[how] = async (...a) => { const r = await go(...a); if ((a[a.length - 1] || {}).waitUntil === 'networkidle') await settled(); return r; };
+  }
+  const pause = page.waitForTimeout.bind(page);
+  page.waitForTimeout = (ms) => pause(ms * slow());
+  const longer = (o) => (o && o.timeout ? { ...o, timeout: o.timeout * 3 } : o);
+  for (const how of ['waitForFunction', 'waitForSelector', 'waitForEvent', 'waitForURL', 'waitForResponse']) {
+    const wait = page[how].bind(page);
+    page[how] = (...a) => wait(...a.map((x, i) => (i && x && typeof x === 'object' ? longer(x) : x)));
+  }
+  const L = Object.getPrototypeOf(page.locator('body'));
+  if (!L.__patient) { L.__patient = true; const wait = L.waitFor; L.waitFor = function (o) { return wait.call(this, longer(o)); }; }
+  return page;
+}
+function patient(browser) {
+  const ctx = browser.newContext.bind(browser), one = browser.newPage.bind(browser);
+  browser.newContext = async (...a) => { const c = await ctx(...a); c.setDefaultTimeout(90000); const np = c.newPage.bind(c); c.newPage = async () => patientPage(await np()); return c; };
+  browser.newPage = async (...a) => patientPage(await one(...a));
+}
+
 async function login(browser, user, scheme, viewport) {
   const ctx = await browser.newContext({ viewport: viewport || { width: 1360, height: 950 }, colorScheme: scheme || 'light', acceptDownloads: true });
   const page = await ctx.newPage();
@@ -106,6 +149,7 @@ async function audit(page, where) {
 
 (async () => {
   const browser = await chromium.launch();
+  patient(browser);
   const { ctx, page } = await login(browser, 'admin', 'light');
   for (const lang of ['zh-TW', 'en']) {
     await setLang(page, lang);
@@ -583,6 +627,8 @@ async function audit(page, where) {
   await page.goto(base + '/crs', { waitUntil: 'networkidle' });
   ok((await page.locator('.statetotals a.stchip').count()) === 4 && (await page.locator('.hb-row').count()) > 0, 'crs: rules per attack type and state');
   ok((await page.locator('.crsupd').innerText()).includes('4.30.0'), 'crs: the version in use and the update card');
+  const ed = await page.locator('.crsedits').innerText().catch(() => '');
+  ok(/rules\/list-3\.data/.test(ed) && !/list-[12456]\.data/.test(ed) && /誤封鎖/.test(ed), 'crs: the file edited on this host is named before a switch, no other');
   // who wrote each rule: counts per author, a badge per rule, the filter
   await page.goto(base + '/rules?source=all', { waitUntil: 'networkidle' });
   ok((await page.locator('.authorbar .authchip').count()) >= 3 && (await page.locator('.datatable td .badge').count()) > 0, 'rules: counts and a badge per author');
@@ -797,7 +843,14 @@ async function audit(page, where) {
   ok(Number((await page.locator('.wr-kpis .rn .sr-only').first().textContent()).replace(/\D/g, '')) > 100, 'war room: demo numbers');
   await page.screenshot({ path: path.join(SHOTS, 'warroom-demo.png') });
   const pagesBefore = page.context().pages().length;
-  await page.locator('.wr-events a').first().click(); await page.waitForTimeout(500);
+  // the demo keeps putting new rows in, so on a busy host no row stays still long enough for locator.click():
+  // a real mouse click where the first row shown is now, as a person does (a row on its way out is still there, hidden)
+  const demoRow = await page.evaluate(() => {
+    const a = [...document.querySelectorAll('.wr-events a')].find((x) => x.offsetWidth); a.scrollIntoView({ block: 'center' });
+    const b = a.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  });
+  await page.mouse.click(demoRow.x, demoRow.y);
+  await page.locator('.wr-demonote').waitFor({ timeout: 8000 }).catch(() => {}); await page.waitForTimeout(300);
   ok(page.context().pages().length === pagesBefore && (await page.locator('.wr-demonote').count()) === 1, 'war room: demo links do not open');
   await page.locator('.wr-demobtn').click(); await page.waitForTimeout(1000);
   ok(!/[?&]demo=/.test(page.url()) && (await page.locator('.wr-demobtn.on').count()) === 0, 'war room: out of the demo');
@@ -1236,6 +1289,7 @@ async function audit(page, where) {
   // login page logo
   const lp = await browser.newPage();
   await lp.goto(base + '/login', { waitUntil: 'networkidle' });
+  await lp.locator('img[src="/logo-mark.svg"]').first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   ok(await lp.locator('img[src="/logo-mark.svg"]').first().isVisible(), 'login logo visible');
   ok((await lp.evaluate(() => document.querySelector('link[rel=icon]').href)).endsWith('/favicon.svg'), 'favicon link');
   const fav = await lp.request.get(base + '/favicon.svg');

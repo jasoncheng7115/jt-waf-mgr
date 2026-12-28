@@ -21,6 +21,7 @@ from . import alerts, util
 WATCH_DAYS = 7
 BEFORE_DAYS = 14
 SETTLE = 120
+RECENT = 86400              # an alert is about now: an older refusal (seen first after an upgrade) is only on the change page
 ROWS_MAX = 5000
 OPS = ('add', 'modify', 'enable')
 
@@ -124,6 +125,10 @@ def check(app, now=None):
                    "WHERE c.state='applied' AND c.direction='loosen' AND l.ts>=?", (now - WATCH_DAYS * 86400,)):
         rep = report(db, ch, now)
         if not rep or not rep['after']:
+            continue
+        # 0.5.63: the first run after the upgrade to 0.5.62 told refusals of days ago that a later exclusion had ended
+        last = db.one('SELECT ts FROM events WHERE id=?', (rep['last_event'],))
+        if not last or last['ts'] < now - RECENT:
             continue
         dedup = 'still_refused:%d' % ch['id']
         prev = db.one('SELECT details FROM alerts WHERE dedup=? ORDER BY id DESC LIMIT 1', (dedup,))
