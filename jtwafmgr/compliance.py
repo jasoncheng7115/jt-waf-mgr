@@ -186,12 +186,58 @@ class Monitor:
         mg = self.app.workflow.managed
         if mg.adopted():
             files.update(mg.path(p) for p in PLACEMENTS)
+        files |= self.rule_data_files(m.files)
         return sorted(files)
+
+    # 0.5.62: the lists the rules read (CRS *.data word lists, IP lists, the unicode table). One line taken out of
+    # such a list weakens a rule as much as an edit of the rule, and nothing told: only the *.conf files were watched.
+    DATA_OPERATOR = re.compile(r'@(?:pmFromFile|pmf|ipMatchFromFile|ipMatchF)\s+([^\s"\'\\,]+)', re.I)
+    DATA_DIRECTIVE = re.compile(r'^\s*SecUnicodeMapFile\s+"?([^\s"]+)', re.I | re.M)
+    DATA_FILES_MAX = 2000
+
+    @classmethod
+    def rule_data_files(cls, confs):
+        out = set()
+        for conf in confs:
+            try:
+                with open(conf, encoding='utf-8', errors='replace') as fh:
+                    text = '\n'.join(ln for ln in fh.read().splitlines() if not ln.lstrip().startswith('#'))
+            except OSError:
+                continue
+            for name in cls.DATA_OPERATOR.findall(text) + cls.DATA_DIRECTIVE.findall(text):
+                if '://' in name or len(out) >= cls.DATA_FILES_MAX:
+                    continue
+                p = os.path.normpath(os.path.join(os.path.dirname(conf), name))
+                if os.path.isfile(p):
+                    out.add(p)
+        return out
+
+    DATA_META = 'config.data_files_tracked'
+
+    def _start_data_files(self, last, files):
+        """The first check that knows the rule data files: they join the last snapshot as they are now, so that starting
+        to watch them is not reported as somebody adding them."""
+        if self.db.get_meta(self.DATA_META):
+            return last
+        self.db.set_meta(self.DATA_META, util.iso(time.time()))
+        if not last:
+            return last
+        old = json.loads(last['files'])
+        new = {p: h for p, h in files.items() if p not in old and not p.endswith('.conf') and
+               (p.endswith('.data') or p.endswith('.mapping'))}
+        if not new:
+            return last
+        old.update(new)
+        old = {p: old[p] for p in sorted(old)}
+        self.db.x('UPDATE config_snapshots SET files=?, digest=? WHERE id=?',
+                  (json.dumps(old), integrity.sha256_hex(integrity.canonical(old)), last['id']))
+        return self.db.one('SELECT * FROM config_snapshots WHERE id=?', (last['id'],))
 
     def check_config(self):
         files, digest = integrity.fingerprint(self.config_files())
         self._keep_contents(files)
         last = self.db.one('SELECT * FROM config_snapshots ORDER BY id DESC LIMIT 1')
+        last = self._start_data_files(last, files)
         if last and last['digest'] == digest:
             self.state['config'] = {'checked_at': util.iso(time.time()), 'files': len(files), 'changed': False,
                                     'last_change_id': last['id']}

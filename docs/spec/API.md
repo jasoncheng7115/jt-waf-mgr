@@ -83,6 +83,8 @@
 
 - `GET /api/v1/lookups/ip/{ip}`（`lookups:read`）
   - 回傳：這個位址最近 7／30 天的請求數、被擋數、命中的規則與站台、首次與最後出現時間、目前是否被暫時封鎖。給 IPAM 的裝置頁與 SIEM 告警下鑽用。
+- `GET /api/v1/lookups/ip/{ip}/refused?hours=24`（`events:read`）
+  - 回傳：存取記錄中這個位址被拒絕的請求，以及是誰拒絕的（`waf`、`nginx`、`backend`、`no_backend`、`unknown`）與原因。不含查詢字串，分享連結代碼會遮蔽。
 
 ### Webhook
 

@@ -2,7 +2,8 @@
 tokens, threat intelligence and the periodic review -- with the same rules. A write names the person it is done for
 (--as USER, an existing account with the role the web interface asks for); the audit trail records that person with
 "cli" as the source, and the rules that bind a person bind it here too (no approving one's own change unless
-single-admin mode, a fresh one-time code where the web interface asks for one).
+single-admin mode, a fresh one-time code where the web interface asks for one). The name is only what the caller says, so
+approving anything but a tightening also takes that person's one-time code here (--totp, with --note).
 
   jt-waf-mgr blocks list | add IP --reason R [--ttl 24h] | extend ID --ttl 7d|--permanent --reason R | remove ID --note N
   jt-waf-mgr alerts list [--all] | handle ID --note N
@@ -159,7 +160,7 @@ def cmd_changes(app, args):
             return 0
         if args.action == 'approve':
             p = _person(app, args, 'approver')
-            wf.approve(_num(args.id), p, totp=args.totp, note=args.note or '')
+            wf.approve(_num(args.id), p, totp=args.totp, note=args.note or '', via='cli')
             print('approved #%s; the apply program takes it from here' % args.id)
             return 0
         if args.action == 'reject':

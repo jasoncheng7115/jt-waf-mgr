@@ -159,7 +159,7 @@ function kindText(r) { return tOr('alerts.kind.' + r.kind, r.kind) }
 const MSGS = ['intel_urgent', 'intel_check', 'intel_patch', 'intel_remove', 'intel_elsewhere', 'intel_built_on', 'intel_tech_hit', 'intel_distro', 'intel_release', 'intel_search_empty']
 // system alerts (0.5.43) carry a message key too; older ones are worded from their values by kind
 const SYS_MSGS = ['crs_update', 'blocks_full', 'blocks_apply_failed', 'countries_apply_failed', 'traffic_spike', 'traffic_errors',
-  'service_failing', 'service_cannot_start']
+  'service_failing', 'service_cannot_start', 'still_refused']
 const SYS_KINDS = { crs_update: ['crs_update', 'version'], traffic_spike: ['traffic_spike', 'requests'], traffic_errors: ['traffic_errors', 'requests'] }
 function sysMsg(r) {
   const d = r.details || {}
@@ -170,6 +170,7 @@ function sysMsg(r) {
 function sysText(m, d) {
   const hm = String(d.hour || '').slice(11, 16)
   if (m === 'crs_update') return t('alerts.crs_update', { v: String(d.version || ''), installed: String(d.installed || '-') })
+  if (m === 'still_refused') return t('alerts.still_refused', { id: String(d.change_id ?? ''), n: String(d.count ?? '') })
   if (m === 'blocks_full') return t('alerts.blocks_full', { max: String(d.max ?? '') })
   if (m === 'blocks_apply_failed' || m === 'countries_apply_failed') return t('alerts.' + m, { summary: String(d.summary || '') })
   if (m === 'traffic_spike') {

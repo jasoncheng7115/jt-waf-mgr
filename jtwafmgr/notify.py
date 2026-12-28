@@ -150,6 +150,7 @@ TEXT = {
         'r.blocks_apply_failed': 'IP 封鎖清單寫入失敗：{summary}',
         'r.countries_apply_failed': '國家清單寫入失敗：{summary}',
         'r.traffic_spike': '{at} 起的一小時有 {n} 個請求，是平常每小時 {usual} 個的 {factor} 倍。',
+        'r.still_refused': '變更 #{id} 已套用，但之後仍有 {n} 個同類請求被封鎖。同一條規則可能還命中其他欄位。',
         'r.traffic_errors': '{at} 起的一小時 {n} 個請求中有 {s5xx} 個回 5xx ({percent}%)。',
         'r.intel_search_empty': '威脅情報的 {of} 次搜尋中有 {n} 次沒有任何網頁結果：搜尋服務 ({service}) 沒有在搜尋，這一輪只看了可以直接讀取的網站。請檢查搜尋服務。',
         'r.intel_release': '{product} 預定 {at} 發布安全更新{ids}：{title}。本站用到它的應用：{products}。發布後會自動再搜尋一次。{mit}',
@@ -267,6 +268,7 @@ TEXT = {
         'r.blocks_apply_failed': 'The IP block list could not be written: {summary}',
         'r.countries_apply_failed': 'The country lists could not be written: {summary}',
         'r.traffic_spike': '{n} requests in the hour from {at}, {factor} times the usual {usual} an hour.',
+        'r.still_refused': 'Change #{id} is applied, but {n} requests it was made for were refused since. The rule may match another field too.',
         'r.traffic_errors': '{s5xx} of {n} requests in the hour from {at} were answered 5xx ({percent}%).',
         'r.intel_search_empty': '{n} of {of} threat intelligence searches gave no web page: the search service ({service}) is not searching, and the run looked only at the pages it may read directly. Check the search service.',
         'r.intel_release': '{product} has announced a security release for {at}{ids}: {title}. Applications here built on it: {products}. It is searched for again once it is out.{mit}',
@@ -385,6 +387,7 @@ TEXT = {
         'r.blocks_apply_failed': 'IP ブロックリストを書き込めませんでした：{summary}',
         'r.countries_apply_failed': '国リストを書き込めませんでした：{summary}',
         'r.traffic_spike': '{at} からの 1 時間で {n} 件のリクエスト。通常の 1 時間あたり {usual} 件の {factor} 倍です。',
+        'r.still_refused': '変更 #{id} は適用済みですが、その後も同種のリクエスト {n} 件が拒否されました。同じルールが別の項目にも一致している可能性があります。',
         'r.traffic_errors': '{at} からの 1 時間で {n} 件中 {s5xx} 件が 5xx でした ({percent}%)。',
         'r.intel_search_empty': '脅威インテリジェンスの検索 {of} 回のうち {n} 回で Web ページが 1 件も得られませんでした。検索サービス ({service}) が検索していないため、この実行では直接読めるサイトだけを確認しました。検索サービスを確認してください。',
         'r.intel_release': '{product} は {at} にセキュリティリリースを予告しています{ids}：{title}。これを使うこのサイトのアプリケーション：{products}。公開後にもう一度自動で検索します。{mit}',
@@ -649,7 +652,7 @@ ALERT_MSGS = ('intel_urgent', 'intel_check', 'intel_patch', 'intel_remove', 'int
 # system alerts worded in the notification language (0.5.43); alerts raised before that carry no "msg": the ones
 # whose values are there are worded from them by kind
 SYSTEM_MSGS = ('crs_update', 'blocks_full', 'blocks_apply_failed', 'countries_apply_failed', 'traffic_spike', 'traffic_errors',
-               'service_failing', 'service_cannot_start')
+               'service_failing', 'service_cannot_start', 'still_refused')
 SYSTEM_KINDS = {'crs_update': ('crs_update', 'version'), 'traffic_spike': ('traffic_spike', 'requests'),
                 'traffic_errors': ('traffic_errors', 'requests')}      # kind: (message, a value it needs)
 
@@ -658,6 +661,8 @@ def system_text(lang, msg, d):
     hm = _v(str(d.get('hour') or '')[11:16], 8)
     if msg == 'crs_update':
         return _t(lang, 'r.crs_update', v=_v(d.get('version'), 20), installed=_v(d.get('installed'), 20) or '-')
+    if msg == 'still_refused':
+        return _t(lang, 'r.still_refused', id=_v(d.get('change_id'), 10), n=_v(d.get('count'), 10))
     if msg == 'blocks_full':
         return _t(lang, 'r.blocks_full', max=_v(d.get('max'), 10))
     if msg in ('blocks_apply_failed', 'countries_apply_failed'):
@@ -1487,6 +1492,11 @@ def run(app, log=print, limit=200):
         review.purge(app)
     except Exception as e:
         log('notify: review failed: %s: %s' % (type(e).__name__, util.clip(str(e), 200)))
+    try:      # 0.5.62: requests an applied exclusion was made for that are still refused
+        from . import aftercheck
+        aftercheck.check(app)
+    except Exception as e:
+        log('notify: exclusion check failed: %s: %s' % (type(e).__name__, util.clip(str(e), 200)))
     try:      # after what was due went out: the counting never delays an urgent message
         if cfg['notify']['enabled'] and daily_report(app):
             for r in db.q("SELECT * FROM notifications WHERE status='pending' AND event='report.daily' AND next_at<=?", (util.now(),)):

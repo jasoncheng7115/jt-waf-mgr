@@ -172,6 +172,23 @@ async function audit(page, where) {
   ok(await page.locator('.nginxsafety').count() === 1, 'nginx change page shows what happens if it goes wrong (0.5.1)');
   await page.goto(base + '/changes/' + fs.readFileSync(R + '/proto-change', 'utf8').trim(), { waitUntil: 'networkidle' });
   ok(await page.locator('pre.rt .rl.del').count() === 1 && await page.locator('pre.rt .rl.add').count() === 1, 'change preview: removed line red, added line green');
+  // 0.5.62: an applied exclusion whose requests are still refused: said on the change, in the alerts and on the event
+  {
+    const [chid, evid] = fs.readFileSync(R + '/after-change', 'utf8').trim().split(' ');
+    await page.goto(base + '/changes/' + chid, { waitUntil: 'networkidle' });
+    await page.locator('#after-apply').waitFor({ timeout: 20000 }).catch(() => {});
+    ok(/套用後仍有 1 個同類請求被封鎖/.test(await page.locator('#after-apply').innerText()), 'applied exclusion: still refused is said on the change');
+    await rawKeys(page, 'exclusion after it was applied');
+    await page.locator('#after-apply a.btn').click();
+    await page.waitForURL((u) => u.pathname === '/events/' + evid, { timeout: 10000 }).catch(() => {});
+    await page.locator('#more-fields').waitFor({ timeout: 20000 }).catch(() => {});
+    ok(/分數是 15.*只能解釋 5 分/.test(await page.locator('#more-fields').innerText()), 'event: the score tells there are more matched fields');
+    await rawKeys(page, 'event with more matched fields');
+    await page.goto(base + '/alerts', { waitUntil: 'networkidle' });
+    await page.locator('main table').first().waitFor({ timeout: 20000 }).catch(() => {});
+    ok((await page.locator('main').innerText()).includes('變更 #' + chid + ' 已套用，但之後仍有 1 個同類請求被封鎖'), 'alerts: an incomplete exclusion is listed in Chinese');
+    await page.goto(base + '/changes/' + fs.readFileSync(R + '/proto-change', 'utf8').trim(), { waitUntil: 'networkidle' });
+  }
   // 0.5.4: a reason the system wrote reads in the page's language (it was always English)
   await rawKeys(page, 'HTTP/2 change');
   const why = await page.locator('main').innerText();
@@ -392,6 +409,13 @@ async function audit(page, where) {
      (await page.locator('.iprep .reasons li', { hasText: 'CINS Army' }).count()) === 1 &&
      (await page.locator('.iprep .kvpanel', { hasText: 'MISP' }).count()) === 1,
      'lookup: the IP reputation card shows the verdict, the lists and MISP');
+  // 0.5.62: who refused this visitor's requests (the access log): nginx's size limit, the application, never the query string
+  await page.waitForSelector('#refused table', { timeout: 10000 }).catch(() => {});
+  const refTxt = await page.locator('#refused').innerText().catch(() => '');
+  ok(/413/.test(refTxt) && /client_max_body_size/.test(refTxt) && /後端應用程式/.test(refTxt) && /存取限制/.test(refTxt),
+     'lookup: refused requests with who refused them and why');
+  ok(refTxt && !/\dT\d\d:/.test(refTxt), 'lookup: the times are readable');
+  ok(/\/s\/\*\*\*/.test(refTxt) && !/AbCdEf|report\.7z/.test(refTxt), 'lookup: share codes and query strings are not shown');
   // the chart titles under the number cards keep a gap (they sat right against the cards)
   const tileGap = await page.evaluate(() => { const a = document.querySelector('.tiles'); const b = a && a.nextElementSibling; return a && b ? b.getBoundingClientRect().top - a.getBoundingClientRect().bottom : -1; });
   ok(tileGap >= 14, 'lookup: a gap between the number cards and the charts (' + tileGap + 'px)');

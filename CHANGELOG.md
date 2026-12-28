@@ -2,6 +2,16 @@
 
 **English** · [繁體中文](CHANGELOG_zh-TW.md) · [日本語](CHANGELOG_ja.md)
 
+## 0.5.62 (2026-12-29)
+
+- Exclusions for false positives:
+  - After an exclusion is applied, the requests it was made for are watched for 7 days. When they are still refused, an alert (and a notification) says so, and the change page shows how many, when last and by which rules. Before, the false-positive alert was closed as soon as the exclusion was applied, although the same rule could go on refusing the request because of another field.
+  - The change page has a new part, "After it was applied". When nothing was refused since, it also says that this alone does not prove the page works.
+  - The event page says when the score is higher than the listed matches can explain: the log names one field for each rule, so other fields probably matched too and an exclusion for the one field would not be enough.
+- Configuration changes: the lists that rules read (the `*.data` files of OWASP CRS, IP lists, the unicode table) are watched too. Before, taking a line out of such a list weakened a rule without a record or an alert. The first check after the upgrade takes the files as they are; check beforehand that nobody has edited them.
+- IP lookup: a new part lists the requests of the address that were refused in the last 24 hours, and who refused them: the WAF, nginx itself (upload too large, with the limit that applies; country or address rule; temporary block; rate limit), the application, or a backend that did not answer. Before, a refusal that was not the WAF's appeared on no page. Read from the access logs when the page opens and not stored; query strings are not shown and the codes of share links are masked. Also in the API: `GET /api/v1/lookups/ip/{ip}/refused`.
+- Command line: `changes approve` for anything but a tightening now needs the one-time code of the person named with `--as` (`--totp`) and a reason (`--note`). Before, the name was enough, except where the web interface asks for a code too. The audit trail records that the approval came from the command line.
+
 ## 0.5.61 (2026-12-23)
 
 - Background jobs: one that keeps failing is now said. An alert (and a notification), the system check and the health API name the job, since when and how it ended: at once when systemd cannot even start it, otherwise after three failed runs in a row, or two a day apart; an event analysis or a threat intelligence search stopped at its time limit counts too. The alert is handled by itself once the job runs again. Before, a job that never started left no trace on any page.

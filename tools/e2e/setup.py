@@ -116,6 +116,14 @@ for i in range(7 * 24, 0, -1):
                  'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', (hr, host, tot, tot - s3 - s4 - s5, s3, s4, s5, s4 // 3, i % 4, i % 3,
                                                        int(tot * 0.8), tot * 18000))
 app.db.set_meta('traffic_polled_at', now - 30)
+# refused.py: what the access log says of one visitor -- an upload over nginx's limit, an application error, a WAF block
+os.makedirs(os.path.join(R, 'traffic'), exist_ok=True)
+with open(os.path.join(R, 'traffic', 'www.example.com.access.log'), 'w') as fh:
+    for ago, method, uri, status, up in ((5400, 'POST', '/upload?name=report.7z', 413, ''), (4000, 'GET', '/reports/42', 500, '0.41'),
+                                         (3000, 'GET', '/s/AbCdEf0123456789', 403, '')):
+        fh.write(json.dumps({'timestamp': time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(now - ago)),
+                             'vhost': 'app.example.com', 'remote_addr': '203.0.113.9', 'http_status': status, 'bytes_sent': 500,
+                             'request': '%s %s HTTP/2.0' % (method, uri), 'upstream_response_time': up}) + '\n')
 # temporary IP blocks: two from a mail host's fail2ban (an API token), one by hand
 if cfg['blocks']['enabled']:
     app.blocks.add('203.0.113.66', 86400, 'mail2/zimbra-webmail', '4 failed logins in 24 h', 'mail2', via='token', token_id='e2etoken')
@@ -343,6 +351,26 @@ _pc = app.db.x("INSERT INTO changes(op, kind, spec, direction, state, reason, pr
                "rule_text, tests) VALUES ('proto','system','{}','tighten','applied',?,'nginxup','user',?,?,?,'[]')",
                (_reasons.text('proto_off', version='1.30.6', proto='HTTP/2', cves='CVE-2099-0103', proto2='HTTP/2'), _now, _now, '/etc/nginx/conf.d/app.example.com.conf:3\n  - http2 on;\n  + # jt-waf-mgr: http2 off (change #9): http2 on;')).lastrowid
 open(R + '/proto-change', 'w').write(str(_pc))
+# 0.5.62: an exclusion that is applied and did not cover every field: the same requests are still refused, and the
+# score of the event tells more than its one listed match
+from jtwafmgr import aftercheck as _after  # noqa: E402
+_ex = app.db.x("INSERT INTO changes(op, kind, rule_id, spec, direction, state, reason, proposed_by, proposed_via, created_at, updated_at, "
+               "rule_text, tests) VALUES ('add','exclusion',10130,?,'loosen','applied','synthetic: documents do not open from outside',"
+               "'approver','user',?,?,'','[]')",
+               (json.dumps({'host': {'mode': 'exact', 'value': 'office.example.com'}, 'path': {'mode': 'prefix', 'value': '/browser/'},
+                            'method': 'POST', 'source': 'all', 'action': 'remove_target_by_id', 'rule_ids': [930120],
+                            'targets': ['ARGS:WOPISrc']}), _now - 9000, _now - 7200)).lastrowid
+app.db.x("INSERT INTO change_log(change_id, ts, actor, action, note) VALUES (?,?,'apply','applied','')", (_ex, _now - 7200))
+for _n, _ts in enumerate((_now - 8000, _now - 3600)):
+    _ev = app.db.x("INSERT INTO events(node_id, unique_id, ts, host, method, path, query, src_ip, origin, status, engine, outcome, decided_by, "
+                   "anomaly_score, rule_ids, local_rule_ids, families, message, matches) VALUES ('waf1',?,?,'office.example.com','POST',"
+                   "'/browser/abc/cool.html','','203.0.113.24','external',403,'Enabled','blocked','score',15,',930120,949110,','',',lfi,',"
+                   "'OS File Access Attempt',?)",
+                   ('e2eafter%d' % _n, _ts, json.dumps([{'rule_id': 930120, 'message': 'OS File Access Attempt', 'severity': 'CRITICAL',
+                     'data': 'Matched Data: .tools/ found within ARGS:WOPISrc', 'match': '', 'tags': ['attack-lfi'], 'file': '', 'line': 1,
+                     'family': 'lfi', 'local': False}]))).lastrowid
+_after.check(app)
+open(R + '/after-change', 'w').write('%d %d' % (_ex, _ev))
 os.makedirs(os.path.join(R, 'nginxup'), exist_ok=True)
 _iss = [('Infinite loop while reading the request body over TLS 1.3', 'major', ['CVE-2099-0101'], None, True),
         ('Buffer overflow when using alias with try_files', 'minor', ['CVE-2099-0102'], 'alias', True),

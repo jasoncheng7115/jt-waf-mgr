@@ -89,6 +89,7 @@
       <section class="card">
         <h2><Icon name="shield" /> {{ t('event.matches') }} <span class="count">{{ (ev.matches || []).length }}</span></h2>
         <div v-if="ev.truncated" class="alert info">{{ t('event.truncated') }}</div>
+        <div v-if="moreFields" id="more-fields" class="alert warn">{{ t('event.more_fields', moreFields) }}</div>
         <div v-if="(ev.matches || []).length" class="chartgrid">
           <div><h3 class="charthead">{{ t('chart.match_severity') }}</h3><SegBar :parts="severityParts" :label="t('chart.match_severity')" /></div>
         </div>
@@ -141,6 +142,16 @@ const mainRule = computed(() => {
 })
 
 const SEVERITIES = [['CRITICAL', 'critical'], ['ERROR', 'serious'], ['WARNING', 'warning'], ['NOTICE', 's1']]
+// CRS adds a rule's points for every field it matches, while the log names only one of them: a score the listed
+// matches cannot explain means there are more fields (an exclusion for the one field would not be enough)
+const POINTS = { CRITICAL: 5, ERROR: 4, WARNING: 3, NOTICE: 2 }
+const moreFields = computed(() => {
+  const e = ev.value
+  if (!e || e.truncated || !e.anomaly_score) return null
+  const ms = (e.matches || []).filter((m) => !SCORING.has(m.rule_id) && !m.local)
+  const sum = ms.reduce((n, m) => n + (POINTS[m.severity] || 0), 0)
+  return ms.length && sum < e.anomaly_score ? { score: String(e.anomaly_score), sum: String(sum) } : null
+})
 const SEV_ORDER = { EMERGENCY: 0, ALERT: 1, CRITICAL: 2, ERROR: 3, WARNING: 4, NOTICE: 5, INFO: 6, DEBUG: 7 }
 const matchCols = computed(() => [
   { key: 'rule_id', label: t('rule.id'), nowrap: true, required: true, text: (m) => m.rule_id + ' ' + (m.family ? t('family.' + m.family) : '') },

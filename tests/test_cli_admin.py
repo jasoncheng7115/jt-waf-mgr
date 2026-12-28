@@ -66,6 +66,43 @@ class TestCliAdmin(unittest.TestCase):
         finally:
             app.stop()
 
+    def test_approving_a_loosening_takes_the_persons_code(self):
+        # 0.5.62: --as is only a name; approving anything but a tightening needs that person's one-time code and a reason
+        import time
+        from jtwafmgr import auth
+        app = App(self.env.cfg)
+        try:
+            secret = auth.totp_new_secret()
+            app.db.x('UPDATE users SET totp_secret=?, totp_enabled=1 WHERE username=?', (secret, 'alice'))
+            now = time.time()
+            ids = [app.db.x("INSERT INTO changes(op, kind, spec, direction, state, reason, proposed_by, proposed_via, created_at, "
+                            "updated_at, rule_text, tests, base_version) VALUES ('add','exclusion','{}',?,'pending_approval','r','bob',"
+                            "'user',?,?,'','[]',99)", (d, now, now)).lastrowid for d in ('loosen', 'tighten')]
+        finally:
+            app.stop()
+        loosen, tighten = map(str, ids)
+        self.assertEqual(self.run_cli('changes', 'approve', loosen, '--as', 'alice')[0], 1)
+        rc, _, err = self.run_cli('changes', 'approve', loosen, '--as', 'alice', '--note', 'checked it')
+        self.assertEqual(rc, 1)
+        self.assertIn('totp', err)
+        self.assertEqual(self.run_cli('changes', 'approve', loosen, '--as', 'alice', '--note', 'checked it', '--totp', '000000')[0], 1)
+        app = App(self.env.cfg)
+        try:
+            self.assertEqual(app.workflow.get(int(loosen))['state'], 'pending_approval')
+            self.assertIsNone(app.db.one("SELECT 1 FROM audit WHERE action='change.approved'"))
+        finally:
+            app.stop()
+        rc, _, err = self.run_cli('changes', 'approve', loosen, '--as', 'alice', '--note', 'checked it',
+                                  '--totp', auth.totp_code(secret, int(time.time() // 30)))
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.run_cli('changes', 'approve', tighten, '--as', 'alice')[0], 0)      # a tightening: as before
+        app = App(self.env.cfg)
+        try:
+            rows = app.db.q("SELECT details FROM audit WHERE action='change.approved' ORDER BY id")
+            self.assertEqual([json.loads(r['details'])['via'] for r in rows], ['cli', 'cli'])
+        finally:
+            app.stop()
+
     def test_alerts_changes_tokens(self):
         app = App(self.env.cfg)
         try:

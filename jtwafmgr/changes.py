@@ -1721,7 +1721,9 @@ class Workflow:
         return (r['proposed_by'] == username and r['proposed_via'] == 'user') or \
             (r['proposed_via'] == 'api' and r['proposed_owner'] == username)
 
-    def approve(self, cid, user, totp=None, note=''):
+    def approve(self, cid, user, totp=None, note='', via='user'):
+        """via 'cli': the command line takes the approver's name from its caller (--as), so a change that is not a
+        tightening needs that person's own one-time code and a written reason there (0.5.62: the name was enough)."""
         r = self.get(cid)
         if r['state'] != 'pending_approval':
             raise ChangeError('invalid_state', 409, state=r['state'])
@@ -1734,6 +1736,8 @@ class Workflow:
             # a whole category of CRS rules switched off: an administrator
             raise ChangeError('admin_required', 403)
         purpose = self._step_up_purpose(r, user['username'])
+        if not purpose and via == 'cli' and r['direction'] != 'tighten':
+            purpose = 'change.approve_cli'
         if purpose:
             # a written reason and a fresh one-time code (once, whatever the reasons for asking). The reason is checked
             # first: a code is used only once, and a refusal for a short note must not spend it (0.5.0)
@@ -1748,7 +1752,7 @@ class Workflow:
         # what was approved: the change's own rules (a carried approval needs exactly these again)
         self.log(cid, user['username'], 'approved_text', _own_lines_hash(r))
         self.app.audit.log('change.approved', user['username'], 'user', None, 'ok', change_id=cid,
-                           direction=r['direction'], own=own)
+                           direction=r['direction'], own=own, via=via)
         self._queue_apply(cid, user['username'])
 
     def reject(self, cid, user, note):

@@ -1415,6 +1415,21 @@ def lookup_ip(app, req):
         'ptr': _ptr(app, ip), 'reputation': _reputation(app, ip, d30, person=req.user is not None)})
 
 
+def lookup_refused(app, req):
+    """0.5.62: the refused requests of an address in the access logs, with who answered (refused.py)."""
+    from .. import refused
+    try:
+        hours = int(req.query.get('hours') or 24)
+    except ValueError:
+        raise ApiError(400, 'bad_request', 'hours: a whole number, 1 to %d' % refused.HOURS_MAX)
+    try:
+        return json_response(200, refused.recent(app, req.params['ip'], hours))
+    except refused.Busy:
+        raise ApiError(429, 'busy', 'the access logs are being read for another request; try again in a moment')
+    except ValueError:
+        raise ApiError(400, 'bad_request', 'not an IP address')
+
+
 def _own_evidence(app, ip, d30=None):
     """What this site itself saw of an address in 30 days: blocked events, confident-rule blocks, a recon block."""
     t = util.now()
@@ -1932,6 +1947,7 @@ def register(router):
     R('GET', V + '/waf/model', waf_model, viewer('rules:read'))
     R('GET', V + '/lookups/ip/{ip}', lookup_ip, viewer('lookups:read'))
     R('GET', V + '/lookups/ip/{ip}/card', ip_card, viewer('lookups:read'))
+    R('GET', V + '/lookups/ip/{ip}/refused', lookup_refused, viewer('events:read'))
     R('GET', V + '/dns', dns_status, viewer('rules:read'))
     R('GET', V + '/reviews', reviews, viewer('events:read'))
     R('POST', V + '/vhosts/waf', site_waf_propose, ('role', 'approver', None))
@@ -2092,6 +2108,8 @@ def change_get(app, req):
     except (ValueError, ChangeError):
         raise ApiError(404, 'not_found')
     out = _wf(app).public(r, full=True)
+    from .. import aftercheck
+    out['after_apply'] = aftercheck.report(app.db, r)
     if req.user is not None:
         out['approval_needs'] = _wf(app).approval_needs(r, req.user['username'])
     return json_response(200, out)

@@ -306,6 +306,10 @@ class TestApi(unittest.TestCase):
         self.assertEqual(obj['d7']['events'], 1)
         self.assertEqual(obj['origin'], 'external')
         self.assertEqual(c.req('GET', '/api/v1/lookups/ip/not-an-ip')[0], 400)
+        st, obj, _ = c.req('GET', '/api/v1/lookups/ip/203.0.113.7/refused?hours=6')       # 0.5.62: who answered
+        self.assertEqual((st, obj['hours'], obj['complete']), (200, 6, True))
+        for bad in ('/api/v1/lookups/ip/not-an-ip/refused', '/api/v1/lookups/ip/203.0.113.7/refused?hours=x'):
+            self.assertEqual(c.req('GET', bad)[0], 400)
 
     def test_admin_users_tokens_and_api_token_use(self):
         c = self.admin()

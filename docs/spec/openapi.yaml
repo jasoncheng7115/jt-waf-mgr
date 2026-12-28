@@ -367,6 +367,15 @@ paths:
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/IpLookup'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /lookups/ip/{ip}/refused:
+    get:
+      summary: Refused requests of one address in the access logs, with who refused them (scope events:read)
+      parameters:
+        - {name: ip, in: path, required: true, schema: {type: string}}
+        - {name: hours, in: query, schema: {type: integer, minimum: 1, maximum: 48, default: 24}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object}}}}
+        default: {$ref: '#/components/responses/Error'}
   /webhooks:
     get:
       summary: Own webhook subscriptions (scope webhooks:manage)

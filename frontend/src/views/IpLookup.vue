@@ -44,6 +44,31 @@
         <div class="actions"><RouterLink class="btn small" :to="{ path: '/events', query: { src_ip: data.ip } }"><Icon name="list" />{{ t('lookup.view_events') }}</RouterLink></div>
       </section>
       <!-- 0.4.94: IP reputation -- the site's own evidence, public lists, InternetDB, the organisation's MISP -->
+      <!-- 0.5.62: "I cannot upload my file": who refused the requests of this address (WAF, nginx, the application) -->
+      <section id="refused" class="card">
+        <h2><Icon name="block" /> {{ t('refused.title') }}
+          <span v-if="ref24 && ref24.total" class="count">{{ fmtNum(ref24.total) }}</span></h2>
+        <p class="muted small">{{ t('refused.intro') }}</p>
+        <Loading v-if="refLoading" />
+        <ErrorBox :error="refError" />
+        <template v-if="ref24 && !refLoading">
+          <p v-if="!ref24.total" class="muted">{{ t('refused.none') }}</p>
+          <template v-else>
+            <p class="refby"><span v-for="b in byCounts" :key="b.key" class="badge" :class="BY_CLS[b.key]">{{ t('refused.by.' + b.key) }} {{ fmtNum(b.n) }}</span></p>
+            <DataTable id="lookup-refused" :columns="refCols" :rows="ref24.rows" :row-key="(r) => ref24.rows.indexOf(r)" :page-size="10">
+              <template #cell-at="{ row }">{{ fmtTime(row.at) }}</template>
+              <template #cell-path="{ row }"><TruncText :text="row.method + ' ' + row.path" :max="70" mono /></template>
+              <template #cell-by="{ row }"><span class="badge" :class="BY_CLS[row.by]">{{ t('refused.by.' + row.by) }}</span></template>
+              <template #cell-why="{ row }">
+                <RouterLink v-if="row.event" :to="'/events/' + row.event">{{ whyText(row) }}</RouterLink>
+                <template v-else>{{ whyText(row) }}</template>
+              </template>
+            </DataTable>
+            <p v-if="ref24.total > ref24.rows.length" class="muted small">{{ t('refused.more', { n: fmtNum(ref24.rows.length) }) }}</p>
+          </template>
+          <p v-if="!ref24.complete" class="alert info"><Icon name="info" /> {{ t('refused.incomplete') }}</p>
+        </template>
+      </section>
       <section v-if="rep" class="card iprep" :class="{ attention: rep.verdict === 'malicious' }">
         <h2><Icon name="shield" /> {{ t('iprep.title') }}
           <span class="badge gapl" :class="VERDICT_CLS[rep.verdict]">{{ t('iprep.verdict.' + rep.verdict) }}</span>
@@ -116,6 +141,8 @@ import FlowSteps from '../components/FlowSteps.vue'
 import SegBar from '../components/charts/SegBar.vue'
 import HBars from '../components/charts/HBars.vue'
 import WorldMap from '../components/charts/WorldMap.vue'
+import DataTable from '../components/DataTable.vue'
+import TruncText from '../components/TruncText.vue'
 
 const props = defineProps({ ip: { type: String, default: '' } })
 const router = useRouter()
@@ -203,6 +230,35 @@ watch(() => rep.value && rep.value.pending, (p) => {
 })
 onUnmounted(() => clearTimeout(pollTimer))
 
+// --- who refused its requests (read from the access logs when the page opens) ------------------------------------------
+const ref24 = ref(null)
+const refLoading = ref(false)
+const refError = ref(null)
+const BY_CLS = { waf: 'b-blocked', nginx: 'b-warn', backend: 'b-logged', no_backend: 'b-warn', unknown: 'b-logged' }
+const byCounts = computed(() => Object.keys(BY_CLS).map((key) => ({ key, n: ((ref24.value && ref24.value.counts) || {})[key] || 0 })).filter((b) => b.n))
+function whyText(r) {
+  if (r.status === 413) return r.limit ? t('refused.why.size_limit', { limit: r.limit }) : t('refused.why.size')
+  if (r.why) return t('refused.why.' + r.why)
+  return t('refused.why.' + r.by)
+}
+const refCols = computed(() => [
+  { key: 'at', label: t('refused.at'), nowrap: true, value: (r) => r.at, text: (r) => fmtTime(r.at) },
+  { key: 'host', label: t('refused.site'), class: 'mono', value: (r) => r.host },
+  { key: 'path', label: t('refused.request'), value: (r) => r.method + ' ' + r.path },
+  { key: 'status', label: t('refused.status'), align: 'num', value: (r) => r.status },
+  { key: 'by', label: t('refused.who'), nowrap: true, value: (r) => t('refused.by.' + r.by) },
+  { key: 'why', label: t('refused.reason'), value: whyText },
+])
+async function loadRefused(ip) {
+  ref24.value = null
+  refError.value = null
+  refLoading.value = true
+  try {
+    const r = await get('/lookups/ip/' + encodeURIComponent(ip) + '/refused')
+    if (ip === props.ip) ref24.value = r
+  } catch (e) { if (ip === props.ip) refError.value = e } finally { if (ip === props.ip) refLoading.value = false }
+}
+
 function go() {
   if (input.value) router.push('/lookup/' + encodeURIComponent(input.value))
 }
@@ -214,6 +270,7 @@ async function load() {
   input.value = props.ip
   loading.value = true
   try { data.value = await get('/lookups/ip/' + encodeURIComponent(props.ip)) } catch (e) { error.value = e } finally { loading.value = false }
+  if (data.value) loadRefused(props.ip)
 }
 watch(() => props.ip, load, { immediate: true })
 // the trend on a tile: the last `days` days of the 30-day series (events or blocked)
@@ -222,6 +279,7 @@ function ago(iso) { return fmtAgo(iso, lang.value) }
 </script>
 
 <style scoped>
+.refby { display: flex; flex-wrap: wrap; gap: 8px; }
 .lookgrid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
 @media (max-width: 760px) { .lookgrid { grid-template-columns: minmax(0, 1fr); } }
 .iprep .plainlist li { display: flex; justify-content: flex-start; align-items: baseline; gap: 8px; margin: 4px 0; text-align: left; }

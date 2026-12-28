@@ -94,6 +94,20 @@
         </div>
       </section>
 
+      <!-- 0.5.62: did the exclusion do its job? -->
+      <section v-if="c.after_apply" id="after-apply" class="card" :class="c.after_apply.after ? 'attention' : ''">
+        <h2><Icon name="verify" /> {{ t('change.after.title') }}</h2>
+        <p v-if="c.after_apply.after" class="alert warn">{{ t('change.after.still', { n: String(c.after_apply.after), at: fmtTime(c.after_apply.last_at), rules: c.after_apply.rule_ids.join(', ') }) }}</p>
+        <template v-else>
+          <p>{{ t('change.after.none', { b: String(c.after_apply.before) }) }}</p>
+          <p class="muted small">{{ t('change.after.unproven') }}</p>
+        </template>
+        <p v-if="c.after_apply.watching" class="muted small">{{ t('change.after.watching', { until: fmtTime(c.after_apply.until) }) }}</p>
+        <div v-if="c.after_apply.after" class="actions">
+          <RouterLink class="btn small" :to="'/events/' + c.after_apply.last_event"><Icon name="go" />{{ t('change.after.event') }}</RouterLink>
+        </div>
+      </section>
+
       <section class="card">
         <h2><Icon name="verify" /> {{ t('change.checks') }}</h2>
         <ChangeChecks :checks="c.checks" />
