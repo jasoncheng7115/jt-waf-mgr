@@ -1,6 +1,6 @@
 <!-- Columns over time (one or more stacked series) with a crosshair tooltip that snaps to the nearest bucket.
      data: [{ t, <seriesKey>: n }]   series: [{ key, label, tone }]
-     selectable: drag across the columns to pick a time range -> emits select { since, until } (ISO). -->
+     selectable: click a column, or drag across several, to pick that time -> emits select { since, until } (ISO). -->
 <template>
   <div ref="box" class="timebars">
     <svg ref="svg" :viewBox="'0 0 ' + Wr + ' ' + H" :width="Wr" :height="H" class="chartsvg" :class="{ brushable: selectable }" role="img"
@@ -31,7 +31,7 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { t, lang } from '../../i18n.js'
 import { fmtNum, fmtShortTime } from '../../util.js'
 import { useTip } from './tip.js'
@@ -59,6 +59,8 @@ onBeforeUnmount(() => { if (ro) ro.disconnect() })
 const svg = ref(null)
 const hover = ref(-1)
 const { tip, at, hide } = useTip()
+// other data (a click filtered the page): the column under the pointer may not exist any more
+watch(() => props.data, () => { hover.value = -1; drag.value = null; hide() })
 
 function total(d) { return props.series.reduce((s, x) => s + (d[x.key] || 0), 0) }
 function niceStep(v) {
@@ -161,12 +163,15 @@ function down(e) {
   try { svg.value.setPointerCapture(e.pointerId) } catch { /* old browsers */ }
 }
 function up() {
-  const b = brush.value
+  const d = drag.value
   drag.value = null
-  if (!b) return
-  const since = new Date(props.data[b.lo].t).toISOString()
-  const until = new Date(new Date(props.data[b.hi].t).getTime() + props.bucketSeconds * 1000).toISOString()
-  emit('select', { since, until })
+  // the only column there is: that time is shown already
+  if (!d || props.data.length < 2) return
+  const from = new Date(props.data[Math.min(d.a, d.b)].t).getTime()
+  const end = new Date(props.data[Math.max(d.a, d.b)].t).getTime() + props.bucketSeconds * 1000
+  // today's column ends tonight: the range ends now (an hour at least, the shortest range the pages take)
+  const until = Math.min(end, Math.max(Date.now(), from + 3600e3))
+  emit('select', { since: new Date(from).toISOString(), until: new Date(until).toISOString() })
 }
 function cancel() { drag.value = null }
 function move(e) {

@@ -55,6 +55,15 @@ class TestSessions(unittest.TestCase):
         self.assertEqual([c['by'] for c in loose], ['alice'])              # sudo by someone with no session found
         self.assertIn('root from 192.0.2.10 (publickey)', logins.summary(found))
 
+    def test_the_turn_of_the_year(self):
+        # stamps without a year: a window on 31 December read when the log has January lines, and the other way round
+        self.t0 = datetime.datetime(2026, 12, 31, 23, 30).timestamp()
+        self.write([(0, 'sshd[1]: Accepted publickey for root from 192.0.2.10 port 1 ssh2: ' + KEY),
+                    (3000, 'sshd[2]: Accepted publickey for bob from 203.0.113.9 port 1 ssh2: ' + KEY)])
+        for since, until, want in ((-60, 600, ['root']), (2900, 3100, ['bob', 'root'])):
+            found, _ = logins.sessions([self.log], self.t0 + since, self.t0 + until, slack=0)
+            self.assertEqual([s['user'] for s in found], want)
+
     def test_rotated_gzip_and_iso_stamps_and_missing_files(self):
         old = self.log + '.1'
         self.write([(0, 'sshd[1]: Accepted publickey for root from 192.0.2.20 port 1 ssh2: ' + KEY)], path=old)

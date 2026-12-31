@@ -1505,7 +1505,12 @@ class Workflow:
             self._finish_checks(cid, checks, 'failed', 'sandbox test failed')
             return
         if not ev.get('ok') and not r['evidence_override']:
-            self._finish_checks(cid, checks, 'failed', 'evidence check did not pass; resubmit with a justification to override')
+            slow = [p for p in ev.get('bundle') or [ev] if not p.get('ok')]
+            self._finish_checks(cid, checks, 'failed', 'the access logs could not be read to the end in the time limit '
+                                '(evidence.max_scan_seconds); nothing found against the rules so far'
+                                if slow and all(p.get('complete') is False and not p.get('external_success') and
+                                                not p.get('internal_other') for p in slow) else
+                                'evidence check did not pass; resubmit with a justification to override')
             return
         self.db.x('UPDATE changes SET base_version=? WHERE id=?', (base, cid))
         self._finish_checks(cid, checks, 'pending_approval', None)

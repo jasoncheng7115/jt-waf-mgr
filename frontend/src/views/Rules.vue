@@ -68,7 +68,7 @@
       <h3 class="charthead">{{ t('chart.hits_per_rule', { n: hitBars.length }) }}</h3>
       <HBars :items="hitBars" :series="hitSeries" mono />
     </section>
-    <DataTable :has-more="!!cursor" :loading-more="loading" @more="load(false)" id="rules" :columns="cols" :rows="items" :row-key="(r) => r.id + ':' + r.file + ':' + r.line" :page-size="50">
+    <DataTable :select="canToggle ? selectRules : null" :has-more="!!cursor" :loading-more="loading" @more="load(false)" id="rules" :columns="cols" :rows="items" :row-key="(r) => r.id + ':' + r.file + ':' + r.line" :page-size="50">
       <template #cell-id="{ row }"><RouterLink class="mono" :to="'/rules/' + row.id">{{ row.id }}</RouterLink>
         <span v-if="!row.managed" class="chip tag" :title="t('rules.unmanaged_hint')">{{ t('rules.unmanaged') }}</span></template>
       <template #cell-sel="{ row }"><input v-if="row.id" type="checkbox" class="rowsel" :checked="selected.has(row.id)" :aria-label="t('toggle.pick_rule', { id: row.id })"
@@ -228,6 +228,11 @@ function pickRow(id, on) {
   selected.value = s
 }
 function selectAll() { selected.value = new Set(selectable.value) }
+const selectRules = { can: (r) => !!r.id, has: (r) => selected.value.has(r.id), set: (rows, on) => {
+  const s = new Set(selected.value)
+  rows.forEach((r) => { if (on) s.add(r.id); else s.delete(r.id) })
+  selected.value = s
+} }
 function openToggle(action, group) {
   done.value = null
   toggle.value = { key: Date.now(), action, ids: group ? null : [...selected.value],

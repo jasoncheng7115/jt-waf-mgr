@@ -285,7 +285,7 @@ p.disclaimer { margin: 16px 0 0; padding: 10px 14px; border-left: 3px solid #f59
 
 <div class="hero"><div class="wrap">
   <div>
-    <h1>jt-waf-mgr <span class="ver">v0.5.63</span></h1>
+    <h1>jt-waf-mgr <span class="ver">v0.5.64</span></h1>
     <p class="lead" data-t="lead"></p>
     <div class="btns">
       <a class="btn primary" href="https://github.com/jasoncheng7115/jt-waf-mgr">GitHub</a>
@@ -480,6 +480,8 @@ p.disclaimer { margin: 16px 0 0; padding: 10px 14px; border-left: 3px solid #f59
     <figure><a class="shotlink" href="shots/en/traffic.png" data-shot="traffic"><img src="shots/en/thumb/traffic.webp" alt="" loading="lazy"></a><figcaption data-t="sc_traffic"></figcaption></figure>
     <figure><a class="shotlink" href="shots/en/countries.png" data-shot="countries"><img src="shots/en/thumb/countries.webp" alt="" loading="lazy"></a><figcaption data-t="sc_countries"></figcaption></figure>
     <figure><a class="shotlink" href="shots/en/intel.png" data-shot="intel"><img src="shots/en/thumb/intel.webp" alt="" loading="lazy"></a><figcaption data-t="sc_intel"></figcaption></figure>
+    <figure><a class="shotlink" href="shots/en/attackers.png" data-shot="attackers"><img src="shots/en/thumb/attackers.webp" alt="" loading="lazy"></a><figcaption data-t="sc_attackers"></figcaption></figure>
+    <figure><a class="shotlink" href="shots/en/protection.png" data-shot="protection"><img src="shots/en/thumb/protection.webp" alt="" loading="lazy"></a><figcaption data-t="sc_protection"></figcaption></figure>
     <figure><a class="shotlink" href="shots/en/reviews.png" data-shot="reviews"><img src="shots/en/thumb/reviews.webp" alt="" loading="lazy"></a><figcaption data-t="sc_reviews"></figcaption></figure>
     <figure><a class="shotlink" href="shots/en/warroom.png" data-shot="warroom"><img src="shots/en/thumb/warroom.webp" alt="" loading="lazy"></a><figcaption data-t="sc_warroom"></figcaption></figure>
     <figure><a class="shotlink" href="shots/en/warroom-globe.png" data-shot="warroom-globe"><img src="shots/en/thumb/warroom-globe.webp" alt="" loading="lazy"></a><figcaption data-t="sc_warroom_globe"></figcaption></figure>
@@ -747,7 +749,7 @@ const T = {
   sc_traffic: 'Request volume next to what the WAF blocked',
   sc_countries: 'Country limits by site: who may reach each site, what was refused',
   sc_notify_alerts: 'Notifications on a phone (Zulip): alerts, the periodic WAF review, the daily summary', sc_notify_intel: 'Notifications on a phone (Zulip): new vulnerabilities, analysis proposals, a change approved and applied',
-  sc_intel: 'Threat intelligence: vulnerabilities found for the confirmed software', sc_reviews: 'Periodic WAF review: possible false blocks first, focus sites', sc_warroom: 'War room: a wall board, live or up to 7 days (seven pages, rotating)',
+  sc_intel: 'Threat intelligence: vulnerabilities found for the confirmed software', sc_attackers: 'Attack groups: the same tool behind several addresses, read by your own LLM', sc_protection: 'Application protection sets: rules for the software behind each site', sc_reviews: 'Periodic WAF review: possible false blocks first, focus sites', sc_warroom: 'War room: a wall board, live or up to 7 days (seven pages, rotating)',
   sc_warroom_globe: 'War room 3D globe (demo mode: made-up attacks)',
   car_overview: 'Dashboard', car_warroom: 'War room', car_traffic: 'Request volume', car_prev: 'Previous screenshot', car_next: 'Next screenshot',
   f9_h: 'Request volume',
@@ -970,7 +972,7 @@ const T = {
   sc_traffic: '請求量與 WAF 封鎖並列',
   sc_countries: '各站台的國家限制：允許哪些國家、封鎖了多少',
   sc_notify_alerts: '手機收到的通知 (Zulip)：警示、WAF 定期檢討、每日摘要', sc_notify_intel: '手機收到的通知 (Zulip)：新漏洞、事件分析提案、變更核准與套用',
-  sc_intel: '威脅情報：Web 應用套件的漏洞', sc_reviews: 'WAF 定期檢討：可能誤封鎖排前面、重點站台', sc_warroom: '戰情室：即時或最長 7 天的牆面看板 (七個畫面，可輪播)',
+  sc_intel: '威脅情報：Web 應用套件的漏洞', sc_attackers: '攻擊來源：找出同一批工具背後的多個位址，由地端 LLM 判讀', sc_protection: '應用程式防護組合：依站台後面的軟體選擇規則', sc_reviews: 'WAF 定期檢討：可能誤封鎖排前面、重點站台', sc_warroom: '戰情室：即時或最長 7 天的牆面看板 (七個畫面，可輪播)',
   sc_warroom_globe: '戰情室 3D 地球 (示範模式的模擬攻擊)',
   car_overview: '儀表板', car_warroom: '戰情室', car_traffic: '請求量', car_prev: '上一張截圖', car_next: '下一張截圖',
   f9_h: '請求量',
@@ -1193,7 +1195,7 @@ const T = {
   sc_traffic: 'リクエスト量と WAF のブロックを並べて表示',
   sc_countries: 'サイトごとの国別制限：接続できる国とブロック数',
   sc_notify_alerts: 'スマートフォンの通知 (Zulip)：アラート、WAF 定期レビュー、日次レポート', sc_notify_intel: 'スマートフォンの通知 (Zulip)：新しい脆弱性、イベント分析の提案、変更の承認と適用',
-  sc_intel: '脅威インテリジェンス：確認済みソフトウェアの脆弱性', sc_reviews: 'WAF 定期レビュー：誤ブロックの可能性を先頭に、重点サイト', sc_warroom: '作戦室：ライブまたは最長 7 日の壁面ボード (7 画面、巡回)',
+  sc_intel: '脅威インテリジェンス：確認済みソフトウェアの脆弱性', sc_attackers: '攻撃元：同じツールを使う複数のアドレスを、自前の LLM が判読', sc_protection: 'アプリケーション保護セット：各サイトのソフトウェアに合わせたルール', sc_reviews: 'WAF 定期レビュー：誤ブロックの可能性を先頭に、重点サイト', sc_warroom: '作戦室：ライブまたは最長 7 日の壁面ボード (7 画面、巡回)',
   sc_warroom_globe: '作戦室の 3D 地球 (デモモードの模擬攻撃)',
   car_overview: 'ダッシュボード', car_warroom: '作戦室', car_traffic: 'リクエスト量', car_prev: '前のスクリーンショット', car_next: '次のスクリーンショット',
   f9_h: 'リクエスト量',

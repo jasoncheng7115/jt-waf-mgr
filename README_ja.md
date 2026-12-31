@@ -1,4 +1,4 @@
-# jt-waf-mgr v0.5.63
+# jt-waf-mgr v0.5.64
 
 [English](README.md) · [繁體中文](README_zh-TW.md) · **日本語**
 
@@ -81,6 +81,8 @@ jt-waf-mgr はリクエストの経路にありません。各リクエストは
   3D 地球 (送信元の国、ブロック/記録のみ、新しいイベントが WAF へ飛ぶ軌跡)、ブロック判定の流れ、サイトの活動 (2 分ごと)、誤検知の確認、AI 分析と脅威インテリジェンス、アラートと変更、巡回表示。アドレス・パス・クエリは表示しません。
 - **一時的な IP ブロック**（0.4.24 で追加、任意）：メールサーバーの fail2ban、SOAR プレイブック、承認者が単一アドレスを
   一時的にブロックします。1 つの nginx deny リストがすべてのサイトに効きます。[一時的な IP ブロック](#一時的な-ip-ブロック任意)を参照。
+- **攻撃元**: 同じ探索リストを使う送信元アドレスをグループ化し、ローカル LLM が目的を読み取ります。承認者がその場で一時ブロックでき、
+  自動ブロックも選べます（既定は無効。十分な証拠があり、アクセスログに通常利用がないことが必要）。
 - **国別ブロック**（0.4.28 で追加、任意）：サイトを一部の国だけに限定、または一部の国をブロックします。一覧は 5 つの地域
   インターネットレジストリから毎日更新。サイトごとの制限は変更フローを通るルールです。
   「ルール → 国別制限」に各サイトの許可国とブロック数が表示され、「変更」「制限を追加」ができます。[国別ブロック](#国別ブロック任意)を参照。
@@ -161,6 +163,7 @@ jt-waf-mgr はリクエストの経路にありません。各リクエストは
 | ![アラート](docs/shots/ja/alerts.png) | ![システムチェック](docs/shots/ja/system-check.png) |
 | ![サイトごとの国別制限](docs/shots/ja/countries.png) | ![リクエスト量](docs/shots/ja/traffic.png) |
 | ![脅威インテリジェンス](docs/shots/ja/intel.png) | ![WAF 定期レビュー](docs/shots/ja/reviews.png) |
+| ![攻撃元](docs/shots/ja/attackers.png) | ![ルール](docs/shots/ja/rules.png) |
 
 ![作戦室](docs/shots/ja/warroom.png)
 
@@ -181,7 +184,7 @@ jt-waf-mgr はリクエストの経路にありません。各リクエストは
 
 ```sh
 sudo mkdir -p /opt/jt-waf-mgr-install && cd /opt/jt-waf-mgr-install   # リリースの決まった場所
-V=0.5.63; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
+V=0.5.64; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
 for f in jt-waf-mgr-$V.tar.gz jt-waf-mgr-$V.tar.gz.sig release-key.pem; do sudo curl -fsSLO $B/$f; done   # リリース、署名、公開鍵
 openssl dgst -sha256 -verify release-key.pem -signature jt-waf-mgr-$V.tar.gz.sig jt-waf-mgr-$V.tar.gz
 sudo rm -rf current && sudo mkdir current && sudo tar xzf jt-waf-mgr-$V.tar.gz -C current --strip-components=1 && cd current
@@ -391,7 +394,7 @@ sudo jt-waf-mgr tokens list ; sudo jt-waf-mgr intel threats ; sudo jt-waf-mgr re
 
 ```sh
 cd /opt/jt-waf-mgr-install   # 新しいリリースも同じ current に展開
-V=0.5.63; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
+V=0.5.64; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
 for f in jt-waf-mgr-$V.tar.gz jt-waf-mgr-$V.tar.gz.sig; do sudo curl -fsSLO $B/$f; done
 sudo rm -rf current && sudo mkdir current && sudo tar xzf jt-waf-mgr-$V.tar.gz -C current --strip-components=1 && cd current
 sudo ./upgrade.sh --check     # すべての検査のみ、何も変更しない

@@ -526,6 +526,10 @@ class TestRuns(AnalystBase):
 
 
 class TestFalsePositivesAndAlerts(AnalystBase):
+    def setUp(self):
+        super().setUp()
+        self.app.cfg.data['analyst']['groups'] = False        # the last request to the model is the one about paths
+
     def fpev(self, path='/api/notes', ip='192.168.77.21', host='app.example.com', method='POST', rule=941100,
              data='Matched Data: <p> found within ARGS:body: <p>hello</p>', var='ARGS:body', value='<p>hello</p>'):
         self._n[0] += 1

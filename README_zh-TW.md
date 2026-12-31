@@ -1,4 +1,4 @@
-# jt-waf-mgr v0.5.63
+# jt-waf-mgr v0.5.64
 
 [English](README.md) · **繁體中文** · [日本語](README_ja.md)
 
@@ -80,6 +80,8 @@ jt-waf-mgr 不在請求路徑上：每個請求一樣由 nginx 加 ModSecurity �
   封鎖/只記錄、每批新事件飛向你的 WAF)、封鎖決策流、站台熱區 (每 2 分鐘一格)、誤判檢討、AI 分析與威脅情報、警示與變更，可輪播；牆上不顯示位址、路徑或查詢字串。
 - **暫時封鎖 IP**（0.4.24 新增，選用）：郵件主機的 fail2ban、SOAR 劇本或核准者可以暫時封鎖單一位址；一個 nginx deny
   清單涵蓋所有站台。見[暫時封鎖 IP](#暫時封鎖-ip選用)。
+- **攻擊來源**：依探測清單把來源位址分組，由地端 LLM 判讀目的；核准者可以直接暫時封鎖，也可以開啟自動封鎖（預設關閉，
+  需要足夠證據，而且存取記錄裡沒有正常使用）。
 - **國家封鎖**（0.4.28 新增，選用）：讓站台只允許某些國家，或封鎖某些國家；清單來自五大區域網際網路註冊機構，每天更新。
   每個站台的限制都是一條規則，要經過變更流程；「規則 → 國家限制」頁列出每個站台允許哪些國家、封鎖了多少，
   可直接「修改」或「新增限制」。見[國家封鎖](#國家封鎖選用)。
@@ -146,6 +148,7 @@ jt-waf-mgr 不在請求路徑上：每個請求一樣由 nginx 加 ModSecurity �
 | ![待處理警示](docs/shots/zh-TW/alerts.png) | ![系統檢查](docs/shots/zh-TW/system-check.png) |
 | ![各站台的國家限制](docs/shots/zh-TW/countries.png) | ![請求量](docs/shots/zh-TW/traffic.png) |
 | ![威脅情報](docs/shots/zh-TW/intel.png) | ![WAF 定期檢討](docs/shots/zh-TW/reviews.png) |
+| ![攻擊來源](docs/shots/zh-TW/attackers.png) | ![規則](docs/shots/zh-TW/rules.png) |
 
 ![戰情室](docs/shots/zh-TW/warroom.png)
 
@@ -162,7 +165,7 @@ jt-waf-mgr 不在請求路徑上：每個請求一樣由 nginx 加 ModSecurity �
 
 ```sh
 sudo mkdir -p /opt/jt-waf-mgr-install && cd /opt/jt-waf-mgr-install   # 發行檔的固定位置
-V=0.5.63; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
+V=0.5.64; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
 for f in jt-waf-mgr-$V.tar.gz jt-waf-mgr-$V.tar.gz.sig release-key.pem; do sudo curl -fsSLO $B/$f; done   # 發行檔、簽章與公鑰
 openssl dgst -sha256 -verify release-key.pem -signature jt-waf-mgr-$V.tar.gz.sig jt-waf-mgr-$V.tar.gz
 sudo rm -rf current && sudo mkdir current && sudo tar xzf jt-waf-mgr-$V.tar.gz -C current --strip-components=1 && cd current
@@ -361,7 +364,7 @@ sudo jt-waf-mgr tokens list ; sudo jt-waf-mgr intel threats ; sudo jt-waf-mgr re
 
 ```sh
 cd /opt/jt-waf-mgr-install   # 新版本一樣解開到 current
-V=0.5.63; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
+V=0.5.64; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
 for f in jt-waf-mgr-$V.tar.gz jt-waf-mgr-$V.tar.gz.sig; do sudo curl -fsSLO $B/$f; done
 sudo rm -rf current && sudo mkdir current && sudo tar xzf jt-waf-mgr-$V.tar.gz -C current --strip-components=1 && cd current
 sudo ./upgrade.sh --check     # 只做所有檢查，不改任何東西

@@ -1665,6 +1665,52 @@ def retire_unrelated(app, log=print):
     return done
 
 
+SETTLED_NOTE = 'checked against our version (%s): it does not affect this site'
+
+
+def settle_not_affected(app, log=print):
+    """0.5.64: an open threat judged "does not affect our version" waits for nobody: it is set aside ("ignored", by
+    intel) and its open alerts are handled. Only with a known version of ours; one that is exploited in the wild also
+    needs its preconditions checked as not met. _store opens it again when a later run says otherwise."""
+    db, done = app.db, []
+    for r in db.q("SELECT id, cve, product, exploited, details FROM intel_threats WHERE status='open' AND affected='no'"):
+        try:
+            t = json.loads(r['details'] or '{}')
+        except ValueError:
+            continue
+        ours, met = known_version(t.get('our_version')), t.get('conditions_met')
+        if not ours or met == 'yes' or (r['exploited'] and met != 'no'):
+            continue
+        if db.x("UPDATE intel_threats SET status='ignored', status_by='intel', status_at=? WHERE id=? AND status='open'",
+                (util.now(), r['id'])).rowcount != 1:
+            continue
+        note = SETTLED_NOTE % ours
+        app.audit.log('intel.threat_status', 'intel', 'system', None, 'ok', threat_id=r['id'], status='ignored', reason='not_affected',
+                      cve=r['cve'], version=ours)
+        done.append(r['id'])
+        for pre in ('intel', 'intel-check', 'intel-patch'):
+            for a in db.q("SELECT id, kind FROM alerts WHERE state='open' AND dedup=?", ('%s:%s:%s' % (pre, r['cve'], r['product']),)):
+                if db.x("UPDATE alerts SET state='handled', handled_by='intel', handled_at=?, note=? WHERE id=? AND state='open'",
+                        (util.now(), note, a['id'])).rowcount == 1:
+                    app.audit.log('alert.handled', 'intel', 'system', None, 'ok', alert_id=a['id'], kind=a['kind'], note=note)
+    if done:
+        log('intel: %d threats set aside: they do not affect the versions here' % len(done))
+    return done
+
+
+def reopen_affected(app, log=print):
+    """What intel set aside and a later run judges to affect us again (another version of ours, a corrected range) is
+    open again. What a person set aside stays so."""
+    db, done = app.db, []
+    for r in db.q("SELECT id, cve FROM intel_threats WHERE status='ignored' AND status_by='intel' AND affected='yes' AND last_seen>status_at"):
+        db.x("UPDATE intel_threats SET status='open', status_by='', status_at=? WHERE id=?", (util.now(), r['id']))
+        app.audit.log('intel.threat_status', 'intel', 'system', None, 'ok', threat_id=r['id'], status='open', reason='affected_again', cve=r['cve'])
+        done.append(r['id'])
+    if done:
+        log('intel: %d threats open again: they affect the versions here' % len(done))
+    return done
+
+
 VERSION_NOTE = 'NVD lists the affected versions and ours is not among them (%s; ours %s): it does not affect this site'
 
 
@@ -2764,6 +2810,11 @@ def run(app, trigger='schedule', now=None, log=print, ask=None, patch_ask=None, 
         retire_by_distro(app, log=log)
     except Exception as e:      # noqa: BLE001 -- as above
         log('intel: distribution package check failed: %s' % type(e).__name__)
+    try:
+        reopen_affected(app, log=log)
+        settle_not_affected(app, log=log)
+    except Exception as e:      # noqa: BLE001 -- as above
+        log('intel: setting aside what does not affect us failed: %s' % type(e).__name__)
     try:
         # nginx's own advisories (read by the nginx update job; 0.4.98) decide nginx's CVEs
         from . import nginxsec

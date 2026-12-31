@@ -21,7 +21,7 @@
           <h2><Icon name="shield" /> {{ site.app }} <span class="muted small gapl mono">{{ safeText(site.host, 120) }}</span></h2>
           <span class="badge" :class="summaryClass(site)">{{ summaryText(site) }}</span>
         </div>
-        <DataTable :id="'protset-' + site.set + '-' + site.host" :columns="cols(site)" :rows="site.rules" row-key="id" :page-size="50" :expanded="open[site.host] || ''" clickable
+        <DataTable :id="'protset-' + site.set + '-' + site.host" :columns="cols(site)" :rows="site.rules" row-key="id" :page-size="50" :expanded="open[site.host] || ''" clickable :select="selectOf(site)"
                    @row-click="(r) => toggleOpen(site, r)">
           <template #cell-sel="{ row }"><input v-if="pickable(row)" type="checkbox" :checked="isPicked(site, row)" :aria-label="t('protset.pick', { name: ruleTitle(site, row) })" @click.stop @change="togglePick(site, row)" /><span v-else aria-hidden="true"></span></template>
           <template #cell-title="{ row }"><span class="prottitle">{{ ruleTitle(site, row) }}
@@ -45,6 +45,7 @@
         <div v-if="canPropose" class="actions protacts">
           <button type="button" class="btn primary" :disabled="busy || !data.adopted || !picks(site).length" @click="propose(site)"><Spinner v-if="busy === site.host" /><Icon v-else name="add" />{{ t('protset.propose', { n: picks(site).length }) }}</button>
           <span class="muted small">{{ t('protset.propose_hint') }}</span>
+          <span v-if="notRecommended(site)" class="small warn protextra"><Icon name="warning" /> {{ t('protset.not_recommended', { n: notRecommended(site) }) }}</span>
         </div>
         <ErrorBox :error="errors[site.host]" />
       </section>
@@ -96,6 +97,15 @@ function togglePick(site, row) {
   if (s.has(row.id)) s.delete(row.id); else s.add(row.id)
   picked[key(site)] = s
 }
+function selectOf(site) {
+  return { can: pickable, has: (r) => isPicked(site, r), set: (rows, on) => {
+    const s = new Set(picked[key(site)] || [])
+    for (const r of rows) { if (on) s.add(r.id); else s.delete(r.id) }
+    picked[key(site)] = s
+  } }
+}
+// ticked although the set does not recommend them: they fit only some sites (select-all ticks them too)
+function notRecommended(site) { return site.rules.filter((r) => pickable(r) && isPicked(site, r) && !r.default).length }
 function toggleOpen(site, row) { open[site.host] = open[site.host] === row.id ? '' : row.id }
 function stateClass(st) { return { applied: 'b-ok', update: 'b-warn', disabled: 'b-logged', available: 'b-logged' }[st] || 'b-logged' }
 function summaryClass(site) {

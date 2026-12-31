@@ -20,6 +20,7 @@ import collections
 import glob
 import gzip
 import json
+import os
 import ipaddress
 import re
 import time
@@ -254,6 +255,13 @@ def _lan():
     return _lan.v
 
 
+_JSON_IP = re.compile(r'"(?:srcip|remote_addr)"\s*:\s*"([^"]*)"')
+
+
+def _names(text, hosts):
+    return any(h in text for h in hosts)
+
+
 class AccessLogs:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -269,11 +277,22 @@ class AccessLogs:
                 res.append(f)
         return res
 
-    def lines(self, deadline):
+    def lines(self, deadline, ips=None, since=None, hosts=None):
         """Yields dicts: host, method, uri, status, ip, ua, esc (values carry nginx's default \\xHH
-        escaping). Stops at the deadline."""
+        escaping). Stops at the deadline. ips: only the lines of these addresses (the others are passed over without
+        being parsed); since: files last written before that time are not opened. hosts: lower-case site names; a line that
+        belongs to none of them is passed over the same way (a line naming one elsewhere, e.g. in its referrer, may still
+        come: the caller judges the host itself). self.read: raw lines read so far."""
+        self.read = 0
         for f in self.files():
+            if since is not None:
+                try:
+                    if os.path.getmtime(f) < since:
+                        continue
+                except OSError:
+                    continue
             host_from_name = log_site(f)
+            named = hosts is None or any(h in host_from_name for h in hosts)
             opener = gzip.open if f.endswith('.gz') else open
             try:
                 fh = opener(f, 'rt', encoding='utf-8', errors='replace')
@@ -283,6 +302,12 @@ class AccessLogs:
                 for n, line in enumerate(fh):
                     if n % 5000 == 0 and time.time() > deadline:
                         return
+                    self.read += 1
+                    if ips is not None and (line.split(' ', 1)[0] not in ips if not line.startswith('{')
+                                            else not any(x in ips for x in _JSON_IP.findall(line))):
+                        continue
+                    if not named and (line[:1] != '{' or not _names(line.lower(), hosts)):
+                        continue        # the site of a combined line is the file's; a JSON line names its own
                     if line.startswith('{'):
                         try:
                             d = json.loads(line)
@@ -386,6 +411,13 @@ class Evidence:
             return lambda d: [transform(log_bytes(d['host'], False), tr)]
         return None
 
+    @staticmethod
+    def _one_site(host):
+        """The site name every host this condition matches contains, or None (any site, a pattern, *.example.com)."""
+        v = (host or {}).get('value') if (host or {}).get('mode') == 'exact' else None
+        v = v.strip().lower() if isinstance(v, str) else ''
+        return v if v and '*' not in v else None
+
     def block_evidence(self, spec):
         return self.block_evidence_many([spec])[0]
 
@@ -423,8 +455,10 @@ class Evidence:
         deadline = time.time() + self.cfg['evidence']['max_scan_seconds']
         total = 0
         if live:
-            for d in self.logs.lines(deadline):
-                total += 1
+            # 0.5.64: every rule names its site: the other sites' lines are passed over unparsed. A change for one site
+            # failed on a host with 1,700 log files, because reading them all took longer than the time limit
+            names = [self._one_site(specs[st['i']].get('host')) for st in live]
+            for d in self.logs.lines(deadline, hosts=set(names) if all(names) else None):
                 if _own_request(d):
                     continue            # 0.5.37: jt-waf-mgr's own requests (a version read, a health check) are no use
                 fn = None
@@ -456,6 +490,7 @@ class Evidence:
                         st['ext_examples'][(d['host'], d['status'], shape)] += 1
                         if d['status'][:1] in '23' and d['host'] not in catch_all:
                             st['ext_ok'][(d['host'], d['status'], shape, util.clip(d['ua'], 40))] += 1
+            total = self.logs.read
         complete = time.time() <= deadline
         files = len(self.logs.files()) if live else 0
         for st in live:

@@ -27,7 +27,7 @@
         <label class="check small"><input v-model="onlyDiff" type="checkbox" /> {{ t('setio.only_different') }}</label>
         <SelectBox v-model="groupPick" :options="groupOpts" small :aria-label="t('setio.pick_group')" @update:model-value="pickGroup" />
       </div>
-      <DataTable id="settings-import" :columns="cols" :rows="shownRows" :row-key="(r) => r.area + ':' + r.key" :page-size="50"
+      <DataTable id="settings-import" :select="selectRows" :columns="cols" :rows="shownRows" :row-key="(r) => r.area + ':' + r.key" :page-size="50"
                  :row-class="(r) => (r.same || !r.valid ? 'setio-dim' : null)">
         <template #cell-sel="{ row }"><input type="checkbox" :disabled="!row.valid" :checked="picked.has(id(row))"
                  :aria-label="t('setio.pick_one', { key: row.key })" @change="toggle(row)" /></template>
@@ -104,6 +104,11 @@ const cols = computed(() => [
 ])
 function toggle(r) { const s = new Set(picked.value); s.has(id(r)) ? s.delete(id(r)) : s.add(id(r)); picked.value = s }
 function pickDifferent() { picked.value = new Set(pickable.value.filter((r) => !r.same).map(id)) }
+const selectRows = { can: (r) => r.valid, has: (r) => picked.value.has(id(r)), set: (rows, on) => {
+  const s = new Set(picked.value)
+  rows.forEach((r) => { if (on) s.add(id(r)); else s.delete(id(r)) })
+  picked.value = s
+} }
 function pickAll() { picked.value = new Set(pickable.value.map(id)) }
 function pickGroup(g) {
   if (!g) return

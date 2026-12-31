@@ -129,6 +129,24 @@ if cfg['blocks']['enabled']:
     app.blocks.add('203.0.113.66', 86400, 'mail2/zimbra-webmail', '4 failed logins in 24 h', 'mail2', via='token', token_id='e2etoken')
     app.blocks.add('203.0.113.67', 3600, 'mail2/zimbra-webmail', '5 failed logins in 24 h', 'mail2', via='token', token_id='e2etoken')
     app.blocks.add('192.0.2.0/24', 7 * 86400, 'ui', 'scanner range', 'admin', role='admin')
+# attack groups (attackers.py): one the model confirmed (an address of it is somebody's), one not read yet
+def _member(ip, n, user):
+    return {'ip': ip, 'events': n, 'probes': 24, 'strong': 20, 'days': 5, 'gap': 14.0, 'respelled': 4, 'served': 0, 'user': user, 'last': util.iso(util.now() - 900)}
+_paths = ['/.env', '/.git/config', '/backup.sql', '/wp-content/plugins/x.php', '/%2e%67it/config', '/actuator/env']
+for _m, _k, _s in (([_member('203.0.113.141', 96, False), _member('203.0.113.142', 88, False), _member('203.0.113.143', 61, True)], 'secrets',
+                    'Looks for configuration files and backups, and tries other spellings after a refusal.'),
+                   ([_member('198.51.100.%d' % (120 + k), 190 - 20 * k, False) for k in range(6)], 'scanner',
+                    'Plays a fixed list of WordPress plugin paths, the same one from every address.'),
+                   ([_member('203.0.113.171', 41, False), _member('203.0.113.172', 37, False)], 'webshell',
+                    'Looks for back doors that other attackers may have left.'),
+                   ([_member('198.51.100.77', 12, None)], '', '')):
+    app.db.x('INSERT INTO attack_groups(first_seen, last_seen, sources, events, sites, traits, paths, details, updated_at, kind, adaptive, block, '
+             'confidence, summary, model, judged_at, judged_events) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+             (util.now() - 5 * 86400, util.now() - 900, len(_m), sum(x['events'] for x in _m), 2,
+              json.dumps(['many_sources', 'slow', 'adapts', 'paced'] if _k == 'secrets' else ['many_sources', 'burst', 'many_sites'] if _k == 'scanner' else ['paced']), json.dumps(_paths),
+              json.dumps({'sources': _m, 'sites': [{'host': 'www.example.com', 'events': 150}, {'host': 'shop.example.com', 'events': 95}],
+                          'families': ['lfi'], 'examples': _paths, 'served': 0, 'days': 5, 'gap': 14.0, 'respelled': 4}), util.now(),
+              _k, 1 if _k == 'secrets' else 0, 1 if _k else 0, 0.95 if _k else None, _s, 'local-model' if _k else '', util.now() - 600 if _k else None, 245 if _k else None))
 # changes in every state and from every kind of proposer (rows only: this environment is not adopted), and the alerts
 # an operator sees on a busy day -- synthetic, for the pages and the project site's screenshots
 def chg(op, kind, rid, spec, direction, state, reason, by, via, ago, text, owner=None):

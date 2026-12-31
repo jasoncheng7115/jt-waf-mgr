@@ -112,9 +112,9 @@ async function setLang(page, lang) {
 
 const ROUTES = ['/', '/events', '/rules', '/rules/930110', '/vhosts', '/countries', '/crs', '/lookup/203.0.113.9', '/managed', '/waf/pause', '/crowdsec', '/protection', '/nginx-update', '/changes', '/changes/new',
   '/versions', '/config-changes', '/reviews', '/reviews/8', '/intel', '/guide', '/account', '/admin/users', '/admin/users/review', '/admin/tokens', '/admin/audit',
-  '/admin/system', '/admin/compliance', '/admin/settings', '/admin/notify', '/alerts', '/waf', '/analysis', '/traffic', '/blocks', '/nope'];
+  '/admin/system', '/admin/compliance', '/admin/settings', '/admin/notify', '/alerts', '/waf', '/analysis', '/traffic', '/blocks', '/attackers', '/nope'];
 
-const README_PAGES = ['/', '/events', '/waf', '/analysis', '/admin/notify', '/alerts', '/admin/system', '/changes', '/rules', '/lookup/203.0.113.9', '/traffic', '/countries', '/intel', '/reviews/8'];
+const README_PAGES = ['/', '/events', '/waf', '/analysis', '/admin/notify', '/alerts', '/admin/system', '/changes', '/rules', '/lookup/203.0.113.9', '/traffic', '/countries', '/intel', '/reviews/8', '/attackers', '/protection'];
 
 async function audit(page, where) {
   const r = await page.evaluate(() => {
@@ -640,6 +640,30 @@ async function audit(page, where) {
      'traffic: tiles, charts and one row per site');
   await page.goto(base + '/traffic?range=7d&host=shop.example.com', { waitUntil: 'networkidle' });
   ok((await page.locator('.datatable tbody tr').count()) === 1, 'traffic: one site');
+  // 0.5.64: a click on a column of either chart shows that time only; the chip clears it
+  await page.goto(base + '/traffic', { waitUntil: 'networkidle' });
+  const tsvg = page.locator('.timebars .chartsvg').nth(1);
+  await tsvg.scrollIntoViewIfNeeded();
+  const tbox = await tsvg.boundingBox();
+  await page.mouse.click(tbox.x + tbox.width * 0.6, tbox.y + tbox.height * 0.5);
+  await page.waitForSelector('.trafrange', { timeout: 5000 }).catch(() => {});
+  const tq = new URL(page.url()).searchParams;
+  ok(tq.get('range') === 'custom' && new Date(tq.get('until')) - new Date(tq.get('since')) === 3600e3 && (await page.locator('.trafrange').count()) === 1 &&
+     (await page.locator('.timebars').count()) === 2 && (await page.locator('.alert.error').count()) === 0, 'traffic: a click on the timeline shows that hour only');
+  await page.locator('.trafrange .fchip-x').click();
+  await page.waitForFunction(() => !document.querySelector('.trafrange'), null, { timeout: 5000 }).catch(() => {});
+  ok(!new URL(page.url()).searchParams.get('since') && (await page.locator('.trafrange').count()) === 0, 'traffic: the time filter is cleared');
+  // the same click on the events page; the merge option and the note beside it stand on one line
+  await page.goto(base + '/events', { waitUntil: 'networkidle' });
+  await page.locator('.eventtimeline .chartsvg').scrollIntoViewIfNeeded();
+  const ebox = await page.locator('.eventtimeline .chartsvg').boundingBox();
+  await page.mouse.click(ebox.x + ebox.width - 30, ebox.y + ebox.height * 0.5);
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('since'), null, { timeout: 5000 }).catch(() => {});
+  ok(!!new URL(page.url()).searchParams.get('since') && !!new URL(page.url()).searchParams.get('until'), 'events: a click on the timeline filters by that time');
+  await page.goto(base + '/events', { waitUntil: 'networkidle' });
+  const mid = async (sel) => { const b = await page.locator(sel).first().boundingBox({ timeout: 3000 }).catch(() => null); return b ? b.y + b.height / 2 : null; };
+  const m1 = await mid('.mergebar > .check'), m2 = await mid('.mergebar > span');
+  ok(m1 !== null && (m2 === null || Math.abs(m1 - m2) <= 1.5), 'events: the merge option and its note are on one line (' + m1 + ' / ' + m2 + ')');
   // temporary IP blocks: the list (the e2e nginx includes it since 0.5.2: no include hint), adding and ending one
   await page.goto(base + '/blocks', { waitUntil: 'networkidle' });
   ok((await page.locator('.datatable').first().locator('tbody tr').count()) === 3 && (await page.locator('.alert.warn pre.codeblock').count()) === 0,
@@ -1083,6 +1107,35 @@ async function audit(page, where) {
   await page.waitForFunction(() => [...document.querySelectorAll('.protdetail .mono')].some((d) => d.innerText.startsWith('Destination: ')), null, { timeout: 5000 }).catch(() => {});
   ok((await page.locator('.protdetail .mono', { hasText: 'Destination: ' }).count()) >= 1, 'protection sets: a header rule shows its header');
   await page.screenshot({ path: path.join(SHOTS, 'protection.png'), fullPage: true });
+  // 0.5.64: the select-all box in the table head, both ways; ticking what is not recommended is said
+  const pall = pcard.locator('thead input.dt-all');
+  await pall.click();
+  ok((await pcard.locator('tbody input[type=checkbox]:checked').count()) === nBoxes && (await pcard.locator('.protextra').count()) === 1,
+     'protection sets: select all ticks every rule and warns about the ones not recommended');
+  await pall.click();
+  ok((await pcard.locator('tbody input[type=checkbox]:checked').count()) === 0, 'protection sets: select all again clears');
+  // 0.5.64: attack groups -- the model's reading, the addresses ticked for a block (never the one somebody uses), the block
+  await page.goto(base + '/attackers', { waitUntil: 'networkidle' });
+  const g1 = page.locator('.datatable').first().locator('tbody tr').filter({ hasText: '找機密檔' }).first();
+  ok((await g1.count()) === 1 && (await g1.innerText()).includes('會調整手法') && (await page.locator('.attauto').innerText()).includes('自動封鎖沒有開啟'),
+     'attackers: a group with its reading; automatic blocks are off');
+  await g1.locator('button').click();
+  await page.waitForSelector('.attdetail', { timeout: 5000 }).catch(() => {});
+  ok((await page.locator('.attdetail .attpick').count()) === 3 && (await page.locator('.attdetail .attpick:checked').count()) === 2 &&
+     !(await page.locator('.attdetail tbody tr').filter({ hasText: '203.0.113.143' }).locator('.attpick').isChecked()),
+     'attackers: the evidence ticks two addresses, not the one with normal use');
+  await page.screenshot({ path: path.join(SHOTS, 'attackers.png'), fullPage: true });
+  await page.locator('.attdetail tbody tr').filter({ hasText: '203.0.113.143' }).locator('.attpick').click();
+  ok((await page.locator('.attdetail .alert.warn').count()) === 1, 'attackers: ticking an address with normal use warns');
+  await page.locator('.attdetail tbody tr').filter({ hasText: '203.0.113.143' }).locator('.attpick').click();
+  await page.locator('.attblock').click();
+  await page.waitForSelector('.attresult', { timeout: 5000 }).catch(() => {});
+  ok((await page.locator('.attresult').innerText()).includes('2') && (await page.locator('.attdetail tbody .b-blocked').count()) === 2,
+     'attackers: an approver blocks the two addresses');
+  await page.locator('.attnote').fill('e2e: our own scanner');
+  await page.locator('.attact button', { hasText: '標記為不是攻擊' }).click();
+  await page.waitForSelector('.att-dim', { timeout: 5000 }).catch(() => {});
+  ok((await page.locator('.att-dim').count()) === 1 && (await page.locator('.attact', { hasText: '恢復判讀' }).count()) === 1, 'attackers: a group marked as not an attack');
   // 0.4.96: a filter set to something has a "×" back to "all"
   await page.goto(base + '/rules', { waitUntil: 'networkidle' });
   const fsel = page.locator('.filters .selectbox').first();
@@ -1197,7 +1250,7 @@ async function audit(page, where) {
   // Thumbnails for the project site (docs/index.html): one screen of each page, rendered at twice the resolution
   // so they stay sharp when shown small (tools/make_thumbs.py scales them down). Same session, its own window size.
   const THUMBS = { overview: '/', events: '/events', 'waf-model': '/waf', analysis: '/analysis', notifications: '/admin/notify',
-    alerts: '/alerts', 'system-check': '/admin/system', changes: '/changes', rules: '/rules', lookup: '/lookup/203.0.113.9', traffic: '/traffic', countries: '/countries', intel: '/intel', reviews: '/reviews/8', warroom: '/warroom', 'warroom-globe': '/warroom?demo=1&page=globe' };
+    alerts: '/alerts', 'system-check': '/admin/system', changes: '/changes', rules: '/rules', lookup: '/lookup/203.0.113.9', traffic: '/traffic', attackers: '/attackers', protection: '/protection', countries: '/countries', intel: '/intel', reviews: '/reviews/8', warroom: '/warroom', 'warroom-globe': '/warroom?demo=1&page=globe' };
   const state = await ctx.storageState();
   for (const scheme of ['light', 'dark']) {
     const tc = await browser.newContext({ storageState: state, viewport: { width: 1200, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme });

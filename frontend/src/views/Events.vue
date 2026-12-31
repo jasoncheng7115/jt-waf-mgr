@@ -389,7 +389,9 @@ watch(() => route.query, () => { fromQuery(); load(true) }, { immediate: true })
 </script>
 
 <style scoped>
-.mergebar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 8px; }
+.mergebar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 12px 0 8px; }
+/* label.check has a top margin of its own: it pushed the option below the note beside it */
+.mergebar > .check { margin: 0; padding: 0; }
 .field > label { font-weight: 500; }
 .field > .selectbox, .field > .datepicker { width: 100%; }
 .field > .datepicker :deep(.dp-btn) { flex: 1; }

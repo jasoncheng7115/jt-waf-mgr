@@ -194,6 +194,13 @@ is also how `included` is detected.
   extended.
 - `DELETE /api/v1/blocks/{ip}?source=` (token `blocks:write`: its own entries only) → `{"removed": n}`
 - `POST /api/v1/blocks/{id}/remove` (approver, `{"note"}` required) → `{"removed": 1}`
+- `GET /api/v1/attackers?days=1|7|30|90` (viewer; token `events:read`) → `{"items": [Group], "days", "auto", "blocks_enabled",
+  "min_probes", "default_ttl", "max_ttl", "analyst", "llm_not_ready_reason"}`. A group is a set of outside addresses that play the
+  same list of probes: `sources`, `events`, `traits`, `kind`, `adaptive`, `block`, `confidence`, `summary` (from the local
+  LLM), `state` (`open` / `ignored`) and `members` (`ip`, `events`, `probes`, `user`: true / false / null = not checked, `blocked`).
+- `POST /api/v1/attackers/{id}` (approver) `{"state": "ignored" | "open", "note"}` → the group (`note` required to ignore).
+- `POST /api/v1/attackers/{id}/block` (approver) `{"ips": [...], "ttl"}` → `{"blocked": [...], "refused": [{"ip", "reason"}], "group"}`;
+  only addresses of that group (400 `bad_sources`); each one goes through the checks of `POST /blocks`.
 - `POST /api/v1/blocks/{id}/extend` (approver; `{"ttl": seconds | "permanent", "reason"}`) → the block. A new end is
   counted from now, up to `ui_max_ttl`, and must be later than the current one (409 `not_later`); `"permanent"` is for
   an admin (403 `admin_required`). `POST /blocks` also takes `"ttl": "permanent"` from an admin in the interface, never

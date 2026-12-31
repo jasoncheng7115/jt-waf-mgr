@@ -80,6 +80,8 @@ def sessions(paths, since, until, now=None, slack=300):
                     continue
                 if ts > now + 86400:              # a December line read in January: last year
                     ts = _when(line, year_now - 1) or ts
+                elif ts < now - 330 * 86400:      # a January line read for a window in December: the next year
+                    ts = _when(line, year_now + 1) or ts
                 if ts > until:
                     continue
                 m = ACCEPTED.search(line)

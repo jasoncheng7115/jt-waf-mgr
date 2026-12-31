@@ -15,8 +15,13 @@
     <div class="ovfilters" role="group" :aria-label="t('overview.filter.label')">
       <div class="seg" role="group" :aria-label="t('overview.range')">
         <button v-for="r in RANGES" :key="r.value" type="button" :class="{ on: range === r.value }" :aria-pressed="range === r.value ? 'true' : 'false'"
-                @click="setQuery({ range: r.value })"><Icon :name="r.icon" />{{ r.label }}</button>
+                @click="setQuery({ range: r.value, since: '', until: '' })"><Icon :name="r.icon" />{{ r.label }}</button>
       </div>
+      <span v-if="range === 'custom' && data && data.since" class="fchip trafrange">
+        <span class="fchip-k">{{ t('overview.range') }}</span>
+        <span class="fchip-v">{{ fmtShortTime(data.since) }} – {{ fmtShortTime(data.until) }}</span>
+        <button type="button" class="fchip-x" :aria-label="t('overview.range_clear')" :title="t('overview.range_clear')" @click="setQuery({ range: '', since: '', until: '' })"><Icon name="close" /></button>
+      </span>
       <div class="field trafhost"><label for="traf-host" class="sr-only">{{ t('traffic.site') }}</label>
         <SelectBox id="traf-host" :model-value="host" :options="hostOpts" searchable @update:model-value="(v) => setQuery({ host: v, not_host: '' })" /></div>
     </div>
@@ -38,12 +43,13 @@
       <p v-if="!data.totals.total" class="alert info"><Icon name="info" /> {{ data.polled_at ? t('traffic.no_data') : t('traffic.not_yet') }}</p>
       <section class="card">
         <h3 class="charthead">{{ t('traffic.chart_status') }}</h3>
-        <TimeBars :data="data.series" :series="statusSeries" :label="t('traffic.chart_status')" :bucket-seconds="data.bucket_seconds" />
+        <TimeBars :data="data.series" :series="statusSeries" :label="t('traffic.chart_status')" :bucket-seconds="data.bucket_seconds" selectable @select="pickTime" />
       </section>
       <section class="card">
         <h3 class="charthead">{{ t('traffic.chart_waf') }}</h3>
-        <TimeBars :data="data.series" :series="wafSeries" :label="t('traffic.chart_waf')" :bucket-seconds="data.bucket_seconds" />
+        <TimeBars :data="data.series" :series="wafSeries" :label="t('traffic.chart_waf')" :bucket-seconds="data.bucket_seconds" selectable @select="pickTime" />
         <p class="muted small"><Icon name="info" /> {{ t('traffic.waf_note') }}</p>
+        <p class="muted small"><Icon name="info" /> {{ t('overview.brush_hint') }}</p>
       </section>
       <DataTable id="traffic-sites" :columns="cols" :rows="data.by_host" :row-key="(r) => r.host" :page-size="50">
         <template #cell-host="{ row }">
@@ -67,7 +73,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { get } from '../api.js'
 import { t } from '../i18n.js'
 import { hasRole } from '../store.js'
-import { fmtNum, fmtTime, fmtBytes } from '../util.js'
+import { fmtNum, fmtTime, fmtShortTime, fmtBytes } from '../util.js'
 import ErrorBox from '../components/ErrorBox.vue'
 import Loading from '../components/Loading.vue'
 import Icon from '../components/Icon.vue'
@@ -91,7 +97,10 @@ const RANGES = computed(() => [
   { value: '7d', label: t('overview.range_7d'), icon: 'calendar' },
   { value: '30d', label: t('traffic.range_30d'), icon: 'history' },
 ])
-const range = computed(() => (['24h', '7d', '30d'].includes(route.query.range) ? route.query.range : '24h'))
+const range = computed(() => (['24h', '7d', '30d'].includes(route.query.range) ? route.query.range
+  : route.query.range === 'custom' && typeof route.query.since === 'string' && route.query.since ? 'custom' : '24h'))
+// a column (or several) of either chart: the page shows that time only; "back" returns to the range before
+function pickTime(r) { router.push({ query: { ...route.query, range: 'custom', since: r.since, until: r.until } }) }
 const host = computed(() => String(route.query.host || ''))
 const notHost = computed(() => (host.value ? '' : String(route.query.not_host || '')))
 // the value menu of a site: filter (only this site) or exclude (every site but this one); again: off
@@ -122,7 +131,7 @@ const tiles = computed(() => {
   const s = data.value.totals
   const pv = data.value.previous || {}
   const ser = (f) => (data.value.series || []).map((b) => ({ t: b.t, v: f(b) }))
-  const evq = { range: range.value === '30d' ? '7d' : range.value }
+  const evq = range.value === 'custom' ? { since: data.value.since, until: data.value.until } : { range: range.value === '30d' ? '7d' : range.value }
   if (host.value) evq.host = host.value
   return [
     { key: 'total', cls: 't-events', icon: 'chart', label: t('traffic.total'), text: fmtNum(s.total), tone: 's1', series: ser((b) => b.total || 0),
@@ -165,6 +174,7 @@ async function load() {
   error.value = null
   try {
     const p = { range: range.value }
+    if (p.range === 'custom') { p.since = route.query.since; if (route.query.until) p.until = route.query.until }
     if (host.value) p.host = host.value
     else if (notHost.value) p.not_host = notHost.value
     data.value = await get('/traffic', p)
@@ -176,5 +186,5 @@ async function load() {
     loading.value = false
   }
 }
-watch(() => [range.value, host.value, notHost.value], load, { immediate: true })
+watch(() => [range.value, route.query.since, route.query.until, host.value, notHost.value], load, { immediate: true })
 </script>

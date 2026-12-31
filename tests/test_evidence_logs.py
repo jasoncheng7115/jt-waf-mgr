@@ -26,6 +26,30 @@ class TestLogSite(unittest.TestCase):
             logs = evidence.AccessLogs({'evidence': {'access_logs': [os.path.join(d, '*')]}})
             self.assertEqual(sorted(x['host'] for x in logs.lines(time.time() + 60)), ['(default)', 'shop.example.com'])
 
+    def test_lines_of_one_site_only(self):
+        # 0.5.64: hosts= passes over the other sites' lines, and never a line whose site is one of them
+        js = '{"vhost": "%s", "request": "GET %s HTTP/1.1", "http_status": 200, "srcip": "203.0.113.7", "http_referer": "%s"}\n'
+        with tempfile.TemporaryDirectory() as d:
+            def put(name, text):
+                with (gzip.open if name.endswith('.gz') else open)(os.path.join(d, name), 'wt') as fh:
+                    fh.write(text)
+            put('shop.example.com.access.log', LINE + js % ('shop.example.com', '/own', '-'))
+            put('other.example.com.access.log.2.gz', LINE + js % ('other.example.com', '/no', '-')
+                + js % ('Shop.example.com', '/elsewhere', '-') + js % ('other.example.com', '/link', 'https://shop.example.com/'))
+            put('access.log', LINE + js % ('shop.example.com', '/shared', '-') + js % ('shop.example.com.', '/dot', '-'))
+            logs = evidence.AccessLogs({'evidence': {'access_logs': [os.path.join(d, '*')]}})
+            rx = evidence._Rx(r'^shop\.example\.com\.?(?::[0-9]*)?$')
+            mine = lambda ls: sorted(x['uri'] for x in ls if rx.search(x['host'].encode()))
+            every = mine(logs.lines(time.time() + 60))
+            some = list(logs.lines(time.time() + 60, hosts={'shop.example.com'}))
+            self.assertEqual((mine(some), logs.read), (every, 9))
+            self.assertEqual(every, ['/assets/config.json', '/dot', '/elsewhere', '/own', '/shared'])
+            self.assertNotIn('/no', [x['uri'] for x in some])
+        one = evidence.Evidence._one_site
+        self.assertEqual([one(h) for h in ({'mode': 'exact', 'value': ' Shop.example.com '}, {'mode': 'exact', 'value': '*.example.com'},
+                                           {'mode': 'regex', 'value': '^shop'}, {'mode': 'any'}, None)],
+                         ['shop.example.com', None, None, None, None])
+
 
 if __name__ == '__main__':
     unittest.main()

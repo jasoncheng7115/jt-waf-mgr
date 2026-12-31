@@ -680,7 +680,7 @@ class TestAuditCoverage(unittest.TestCase):
                       'app.blocks.add(', 'app.blocks.remove(', 'app.blocks.extend(', 'intel.set_status(',
                       'settings_io.apply(', '_wf(app).approve(', 'intel.submit(', 'protsets.propose(',
                       'scoreblock.propose(', 'alerts.handle_many(',
-                      'supportbundle.audit(')
+                      'supportbundle.audit(', 'attackers.set_state(', 'attackers.block_members(')
 
     def test_write_routes_audited(self):
         from jtwafmgr.web import api

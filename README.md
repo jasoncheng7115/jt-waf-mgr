@@ -1,4 +1,4 @@
-# jt-waf-mgr v0.5.63
+# jt-waf-mgr v0.5.64
 
 **English** · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md)
 
@@ -94,6 +94,8 @@ measuring on your own traffic before you rely on it; a CDN or cloud WAF is the o
   and alerts and changes, rotating; no address, path or query on the wall.
 - **Temporary IP blocks** (new in 0.4.24, optional): fail2ban on a mail server, a SOAR playbook or an approver blocks
   a single address for a while; one nginx deny list covers every site. See [Temporary IP blocks](#temporary-ip-blocks-optional).
+- **Attackers**: source addresses grouped by the list of probes they play, read by the local LLM; an approver blocks them for a time,
+  or automatic blocks are switched on (off by default; they need enough evidence and no normal use in the access logs).
 - **Country blocks** (new in 0.4.28, optional): limit a site to some countries, or block some countries, with lists
   from the five regional Internet registries, refreshed daily. Each site's limit is a rule through the change workflow;
   Rules → Country limits shows every site: who may reach it, what was refused, "modify" and "add limit". See [Country blocks](#country-blocks-optional).
@@ -228,6 +230,7 @@ measuring on your own traffic before you rely on it; a CDN or cloud WAF is the o
 | ![Alerts](docs/shots/en/alerts.png) | ![System check](docs/shots/en/system-check.png) |
 | ![Country limits by site](docs/shots/en/countries.png) | ![Request volume](docs/shots/en/traffic.png) |
 | ![Threat intelligence](docs/shots/en/intel.png) | ![Periodic WAF review](docs/shots/en/reviews.png) |
+| ![Attackers](docs/shots/en/attackers.png) | ![Rules](docs/shots/en/rules.png) |
 
 ![War room](docs/shots/en/warroom.png)
 
@@ -248,7 +251,7 @@ measuring on your own traffic before you rely on it; a CDN or cloud WAF is the o
 
 ```sh
 sudo mkdir -p /opt/jt-waf-mgr-install && cd /opt/jt-waf-mgr-install   # a fixed place for the releases
-V=0.5.63; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
+V=0.5.64; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
 for f in jt-waf-mgr-$V.tar.gz jt-waf-mgr-$V.tar.gz.sig release-key.pem; do sudo curl -fsSLO $B/$f; done   # the release, its signature, the public key
 openssl dgst -sha256 -verify release-key.pem -signature jt-waf-mgr-$V.tar.gz.sig jt-waf-mgr-$V.tar.gz
 sudo rm -rf current && sudo mkdir current && sudo tar xzf jt-waf-mgr-$V.tar.gz -C current --strip-components=1 && cd current
@@ -473,7 +476,7 @@ the file next to the current values and writes only what you tick).
 
 ```sh
 cd /opt/jt-waf-mgr-install   # the new release, unpacked into the same current
-V=0.5.63; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
+V=0.5.64; B=https://github.com/jasoncheng7115/jt-waf-mgr/releases/download/v$V
 for f in jt-waf-mgr-$V.tar.gz jt-waf-mgr-$V.tar.gz.sig; do sudo curl -fsSLO $B/$f; done
 sudo rm -rf current && sudo mkdir current && sudo tar xzf jt-waf-mgr-$V.tar.gz -C current --strip-components=1 && cd current
 sudo ./upgrade.sh --check     # every check, nothing changed

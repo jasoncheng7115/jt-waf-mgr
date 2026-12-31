@@ -2,6 +2,24 @@
 
 **English** · [繁體中文](CHANGELOG_zh-TW.md) · [日本語](CHANGELOG_ja.md)
 
+## 0.5.64 (2027-01-01)
+
+- Attackers (a new page):
+  - The WAF events of a week are put together by source. Addresses that play the same list of probes are one group, with what the program counted: several addresses, slow, burst, several sites, back after a block, respells, paced. Before, only single requests and single paths were looked at, so an attack that changes its address or takes its time looked small.
+  - The local LLM reads what each group is after, and whether it changes its approach after refusals. The model sees paths and counts only: no source address, no request body, no query string.
+  - An approver can block chosen addresses for a time right there. Addresses with normal use in the access logs are marked and not ticked beforehand.
+- Temporary IP blocks:
+  - "Block sources the AI confirmed automatically" can be turned on (off by default). All of this is needed: enough different probes, no content for any of them, no normal use in the access logs, and the LLM confirmed the list as an attack. The LLM can only hold a block back, never cause one alone.
+  - An address the program blocks again within 30 days stays blocked three times as long, then seven times.
+- Threat intelligence:
+  - A vulnerability judged not to affect the version here is now closed by itself, with its alerts; it opens again when a later search says otherwise. Before, such entries stayed open. What a person decided is left alone.
+  - Above the list: what to do for each product, that is which version solves how many, or how many cannot be judged because the version is not known.
+- Timelines: a click on a column shows that time only (before, only dragging did). The two charts of the request volume page can be used as a filter too.
+- Tables: a select-all box in the head of the protection set, rule and settings import tables. Choosing items of a protection set that are not recommended is pointed out.
+- Change checks: rules for one site no longer parse the other sites' access logs; on hosts with many sites and large logs the check ran out of time and the change failed. If the logs still cannot be read to the end, the error now says so.
+- Configuration changes: around the new year, a change on 31 December could list logins of 1 January; corrected.
+- Events page: the option to merge repeated requests and the note beside it are on one line.
+
 ## 0.5.63 (2026-12-29)
 
 - OWASP CRS: before a switch to another version, the CRS page and the change list the files of the version in use that were edited on this host, and which list entries would come back or be gone. Before, such edits were left behind without a word: an entry taken out because it refused normal use would refuse it again. Recognised by the file times.

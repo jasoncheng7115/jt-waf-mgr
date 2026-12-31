@@ -311,6 +311,12 @@ DEFAULTS = {
         'auto_recon_minutes': 60,
         'auto_recon_ttl': 86400,
         'auto_recon_per_hour': 30,
+        # an address the program blocks again within 30 days stays blocked longer: three times, then seven times
+        'repeat_longer': True,
+        # automatic blocks of the sources of an attack group the local LLM confirmed (attackers.py): at least
+        # auto_campaign_paths different probes of its own, nothing answered, no normal use seen in the access logs
+        'auto_campaign': False,
+        'auto_campaign_paths': 5,
     },
     'traffic': {
         # request counts from the nginx access logs (traffic.py): per site and hour, counts only -- no address,
@@ -368,6 +374,8 @@ DEFAULTS = {
         # the program's own rules (no LLM needed): a secret or configuration file name asked for from outside only,
         # never answered 2xx, no internal user -> a confident-block proposal without asking the model
         'rules': True,
+        # the sources of a week put together into attack groups, read by the local LLM (attackers.py)
+        'groups': True,
     },
     'notify': {
         # notifications (e-mail and chat channels): set in Settings > Notifications; sent by jt-waf-mgr-notify.service
@@ -515,7 +523,7 @@ class Config:
         for k, lo, hi in (('max_active', 1, 20000), ('max_per_token', 1, 20000), ('token_per_hour', 1, 100000),
                           ('min_ttl', 10, 86400), ('default_ttl', 10, 30 * 86400), ('api_max_ttl', 60, 30 * 86400),
                           ('ui_max_ttl', 60, 30 * 86400), ('reload_seconds', 5, 3600), ('auto_recon_paths', 3, 100),
-                          ('auto_recon_minutes', 5, 1440), ('auto_recon_ttl', 600, 30 * 86400), ('auto_recon_per_hour', 1, 1000)):
+                          ('auto_campaign_paths', 3, 100), ('auto_recon_minutes', 5, 1440), ('auto_recon_ttl', 600, 30 * 86400), ('auto_recon_per_hour', 1, 1000)):
             if not isinstance(bl[k], int) or isinstance(bl[k], bool) or not lo <= bl[k] <= hi:
                 raise ConfigError('blocks.%s: %d-%d' % (k, lo, hi))
         if not bl['min_ttl'] <= bl['default_ttl'] <= bl['ui_max_ttl']:

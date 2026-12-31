@@ -13,7 +13,9 @@
        align?: 'num' | null, nowrap?: false, class?: string,
      }]
      Rows render as plain text unless a cell slot is given (attacker-controlled data stays text). A column that does not
-     sort can draw its own header with #head-<key>="{ col }" (for example a select-all box).
+     sort can draw its own header with #head-<key>="{ col }".
+     `select` ({ can: (row) => bool, has: (row) => bool, set: (rows, on) => void }) puts a select-all box in the header of
+     the column with key "sel": it ticks or clears every row the filters leave (all pages) that can be ticked.
      A right-click on a text cell opens the value menu: "filter by this value" / "exclude this value" for this table
      (exact match; shown as chips above the table) and "copy". A value inside that has a menu of its own (FilterValue:
      filters the page, not just the table) keeps it. -->
@@ -56,7 +58,8 @@
               <button v-if="c.sortable !== false" type="button" class="dt-sort" @click="sortBy(c)">
                 {{ c.label }}<span v-if="menuable(c) && c.label" class="dt-menumark" :title="t('table.menu_hint')"><Icon name="filter" /></span><Icon :name="sortKey === c.key ? (sortDir > 0 ? 'sortUp' : 'sortDown') : 'sort'" class="dt-sorticon" :class="{ on: sortKey === c.key }" />
               </button>
-              <template v-else><slot :name="'head-' + c.key" :col="c">{{ c.label }}</slot></template>
+              <template v-else><slot :name="'head-' + c.key" :col="c"><input v-if="c.key === 'sel' && select" type="checkbox" class="dt-all" :checked="allOn" :indeterminate.prop="someOn && !allOn" :disabled="!canRows.length"
+                       :aria-label="t('table.select_all', { n: canRows.length })" :title="t('table.select_all', { n: canRows.length })" @change="select.set(canRows, !allOn)" /><template v-else>{{ c.label }}</template></slot></template>
               <!-- drag (or arrow keys) to set the column's width; a double click gives every column its own width back -->
               <span class="dt-resize" role="separator" aria-orientation="vertical" tabindex="0" :aria-label="t('table.resize', { col: c.label || c.key })"
                     :title="t('table.resize_hint')" @pointerdown.prevent="startResize($event, c)" @dblclick.stop="resetWidths"
@@ -130,6 +133,7 @@ const props = defineProps({
   toolbar: { type: Boolean, default: true },
   clickable: Boolean,
   expanded: { type: [String, Number], default: null },   // row key whose #expand slot shows under it
+  select: { type: Object, default: null },               // the select-all box of the "sel" column (see the top)
 })
 const emit = defineEmits(['row-click', 'more'])
 function isExpanded(r, i) { return props.expanded !== null && props.expanded !== undefined && keyOf(r, i) === props.expanded }
@@ -295,6 +299,10 @@ const filtered = computed(() => {
   }
   return out
 })
+// the select-all box: only rows the filters leave, never one the reader cannot see or tick
+const canRows = computed(() => (props.select ? filtered.value.filter((r) => props.select.can(r)) : []))
+const allOn = computed(() => canRows.value.length > 0 && canRows.value.every((r) => props.select.has(r)))
+const someOn = computed(() => canRows.value.some((r) => props.select.has(r)))
 const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
 const from = computed(() => page.value * pageSize.value)
 const pageRows = computed(() => filtered.value.slice(from.value, from.value + pageSize.value))

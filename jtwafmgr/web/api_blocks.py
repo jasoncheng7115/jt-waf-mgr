@@ -113,8 +113,57 @@ def block_extend(app, req):
     return json_response(200, item)
 
 
+def _gid(req):
+    try:
+        return int(req.params['id'])
+    except ValueError:
+        raise ApiError(404, 'not_found')
+
+
+def attackers_list(app, req):
+    """The attack groups seen lately, with their addresses and what the local LLM says of them."""
+    from . import api
+    from .. import attackers
+    from ..analyst import llm_ready
+    days = {'1': 1, '7': 7, '30': 30, '90': 90}.get(req.query.get('days', '7'))
+    if days is None:
+        raise ApiError(400, 'bad_request', 'days: 1, 7, 30 or 90')
+    items = attackers.listing(app, days)
+    for g in items:
+        for m in g['members']:
+            m['geo'] = api.geo(m['ip'])
+    b = app.cfg['blocks']
+    return json_response(200, {'items': items, 'days': days, 'blocks_enabled': bool(b['enabled']), 'auto': bool(b['enabled'] and b['auto_campaign']),
+                               'min_probes': b['auto_campaign_paths'], 'default_ttl': b['default_ttl'], 'max_ttl': b['ui_max_ttl'],
+                               'analyst': bool(app.cfg['analyst']['enabled']), 'llm_not_ready_reason': llm_ready(app.cfg)})
+
+
+def attackers_state(app, req):
+    from .. import attackers
+    b = req.body()
+    try:
+        return json_response(200, attackers.set_state(app, _gid(req), b.get('state'), req.user['username'], b.get('note'), req.client_ip))
+    except attackers.GroupError as e:
+        raise ApiError(e.status, e.code, e.code)
+
+
+def attackers_block(app, req):
+    from .. import attackers
+    b = req.body()
+    try:
+        return json_response(200, attackers.block_members(app, _gid(req), b.get('ips'), b.get('ttl'), req.user['username'],
+                                                          req.user['role'], req.client_ip))
+    except attackers.GroupError as e:
+        raise ApiError(e.status, e.code, e.code)
+    except BlockError as e:
+        raise _err(e)
+
+
 def register(router):
     R = router.add
+    R('GET', V + '/attackers', attackers_list, ('role', 'viewer', 'events:read'))
+    R('POST', V + '/attackers/{id}', attackers_state, ('role', 'approver', None))
+    R('POST', V + '/attackers/{id}/block', attackers_block, ('role', 'approver', None))
     R('GET', V + '/blocks', block_list, ('role', 'viewer', 'blocks:read'))
     R('POST', V + '/blocks', block_add, ('role', 'approver', 'blocks:write'))
     R('DELETE', V + '/blocks/{ip}', block_delete, ('role', 'approver', 'blocks:write'))

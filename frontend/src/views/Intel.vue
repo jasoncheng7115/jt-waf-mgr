@@ -82,6 +82,12 @@
           <span class="muted small">{{ t('intel.threats_open', { n: openCount }) }}</span>
         </div>
         <p class="muted small">{{ t('intel.threats_hint') }}</p>
+        <!-- what a person can do about the open ones, one line per product: an update, or a version to fill in -->
+        <ul v-if="todo.length" class="inteltodo">
+          <li v-for="x in todo" :key="x.product"><span class="badge" :class="x.exploited ? 'b-blocked' : x.affects ? 'b-warn' : 'b-logged'">{{ fmtNum(x.affects + x.unknown) }}</span>
+            <b>{{ safeText(x.product, 80) }}</b> <span v-if="x.ours" class="mono small">{{ safeText(x.ours, 40) }}</span>
+            <span>{{ todoText(x) }}</span></li>
+        </ul>
         <DataTable id="intel-threats" :columns="threatCols" :rows="data.threats" row-key="threat_id" :page-size="25" :empty="t('intel.no_threats')"
                    :expanded="openThreat" clickable @row-click="(r) => openThreat = openThreat === r.threat_id ? null : r.threat_id">
           <template #cell-id="{ row }"><span class="mono">{{ row.id }}</span></template>
@@ -277,6 +283,38 @@ const sources = computed(() => {
     { key: 'backends', on: !!(s.backends || {}).enabled, detail: (s.backends || {}).enabled ? t('intel.backends_does') : '' },
   ]
 })
+// open threats by product. An update is named only within our own branch (all parts but the last the same): 8.4.28 -> 8.4.29,
+// never a jump to another branch the page knows nothing about.
+const NO_VERSION = /^(?:|unknown|n\/a|none|-)$/i
+const plain = (v) => { const m = /^\s*v?(\d+(?:\.\d+)+)\s*$/.exec(String(v || '')); return m ? m[1].split('.').map(Number) : null }
+const branch = (a) => a.slice(0, -1).join('.')
+const todo = computed(() => {
+  const by = new Map()
+  for (const x of (data.value ? data.value.threats : [])) {
+    if (x.status !== 'open' || x.affected === 'no') continue
+    const g = by.get(x.product) || { product: x.product, ours: '', affects: 0, unknown: 0, noVersion: 0, exploited: 0, target: null, solved: 0 }
+    by.set(x.product, g)
+    const known = !NO_VERSION.test(String(x.our_version || '').trim())
+    if (known && !g.ours) g.ours = String(x.our_version)
+    if (x.affected === 'yes') g.affects++; else { g.unknown++; if (!known) g.noVersion++ }
+    if (x.exploited && x.affected === 'yes') g.exploited++
+    const f = plain(x.fixed_version), o = plain(x.our_version)
+    if (x.affected === 'yes' && f && o && f.length === o.length && branch(f) === branch(o) && f[f.length - 1] > o[o.length - 1]) {
+      g.solved++
+      if (!g.target || f[f.length - 1] > g.target[g.target.length - 1]) g.target = f
+    }
+  }
+  return [...by.values()].sort((a, b) => b.exploited - a.exploited || b.affects - a.affects || b.unknown - a.unknown).slice(0, 12)
+})
+function todoText(x) {
+  const out = []
+  if (x.target) out.push(t('intel.todo_update', { v: x.target.join('.'), n: fmtNum(x.solved) }))
+  else if (x.affects) out.push(t('intel.todo_affects', { n: fmtNum(x.affects) }))
+  if (x.exploited) out.push(t('intel.todo_exploited', { n: fmtNum(x.exploited) }))
+  if (x.noVersion) out.push(t('intel.todo_version', { n: fmtNum(x.noVersion) }))
+  else if (x.unknown) out.push(t('intel.todo_unknown', { n: fmtNum(x.unknown) }))
+  return out.join(' ')
+}
 const openCount = computed(() => (data.value ? data.value.threats.filter((x) => x.status === 'open').length : 0))
 function hostOf(u) { try { return new URL(u).hostname } catch { return '' } }
 const SEV = { critical: 'b-blocked', high: 'b-blocked', medium: 'b-warn', low: 'b-logged', unknown: 'b-logged' }
@@ -475,4 +513,6 @@ onMounted(() => { load(); loadSources() })
 .swform .filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); align-items: start; }   /* the sites field: wider, a note under it */
 @media (max-width: 700px) { .swform .filters { grid-template-columns: minmax(0, 1fr); } }
 .swform .field small { font-size: 12px; }
+.inteltodo { list-style: none; margin: 4px 0 14px; padding: 0; display: grid; gap: 6px; }
+.inteltodo li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
 </style>

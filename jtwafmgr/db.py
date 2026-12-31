@@ -479,6 +479,34 @@ SCHEMA = [
     );
     CREATE INDEX IF NOT EXISTS intel_submissions_state ON intel_submissions(state);
     """,
+    # 19: attack groups (attackers.py): outside sources that play the same list of probes, and what the model says of them
+    """
+    CREATE TABLE IF NOT EXISTS attack_groups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        first_seen REAL NOT NULL,
+        last_seen REAL NOT NULL,
+        sources INTEGER NOT NULL DEFAULT 0,
+        events INTEGER NOT NULL DEFAULT 0,
+        sites INTEGER NOT NULL DEFAULT 0,
+        traits TEXT NOT NULL DEFAULT '[]',
+        paths TEXT NOT NULL DEFAULT '[]',
+        details TEXT NOT NULL DEFAULT '{}',
+        updated_at REAL NOT NULL,
+        kind TEXT NOT NULL DEFAULT '',
+        adaptive INTEGER NOT NULL DEFAULT 0,
+        block INTEGER NOT NULL DEFAULT 0,
+        confidence REAL,
+        summary TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        judged_at REAL,
+        judged_events INTEGER,
+        state TEXT NOT NULL DEFAULT 'open',
+        state_by TEXT NOT NULL DEFAULT '',
+        state_at REAL,
+        note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS attack_groups_seen ON attack_groups(last_seen);
+    """,
 ]
 
 

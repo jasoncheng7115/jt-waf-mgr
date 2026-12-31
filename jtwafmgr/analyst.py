@@ -1082,6 +1082,11 @@ def run(app, force=False, log=print, trigger=None):
     progress(cfg, run_id, 'start')
     try:
         _analyse(app, client, a, st, log)
+        from . import attackers
+        left = budget_left(cfg, db)             # what the path analysis just used is not in the run record yet
+        if client.use and left is not None and _total(st['usage']) >= left:
+            client.use = False
+        attackers.run(app, client, st, log)     # who attacks: the sources of the week put together (0.5.64)
     except llm.LLMError as e:
         st['error'] = '%s: %s' % (e.code, e.detail) if e.detail else e.code
         if e.info:

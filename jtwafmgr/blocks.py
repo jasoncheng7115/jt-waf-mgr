@@ -487,6 +487,7 @@ class Blocks:
         (UNMISTAKABLE: .env, .git, keys, dumps, backups...), and an address that got any other 2xx / 3xx answer for
         such a name in the window is left to a person: that is a matter to look into, not a scanner to block blindly
         (a shared exit or a tenant's own config.json). Returns the addresses blocked."""
+        from . import attackers
         from .analyst import RECON_NAME
         b = self.cfg['blocks']
         if not (b['enabled'] and b['auto_recon']):
@@ -524,7 +525,7 @@ class Blocks:
                 continue
             sample = ', '.join(sorted(paths)[:6])
             try:
-                self.add(ip, b['auto_recon_ttl'], self.AUTO_SOURCE,
+                self.add(ip, attackers.ttl_for(self.cfg, self.db, ip, now), self.AUTO_SOURCE,
                          'guessed %d secret or configuration files in %d minutes: %s' % (len(paths), b['auto_recon_minutes'], sample),
                          'system', via='system')
             except BlockError as e:
@@ -547,6 +548,8 @@ class Blocks:
                     if time.time() - last_auto >= 60:
                         last_auto = time.time()
                         self.auto_recon()
+                        from . import attackers
+                        attackers.auto_block(self.app)
                     self.sync()
                     if time.time() - last_purge > 86400:
                         self.purge()
