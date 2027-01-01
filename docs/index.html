@@ -148,6 +148,7 @@ section#layers { border-top: 1px solid var(--border); }
 .vid-txt p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
 .vid-txt .yt { font-size: 14px; font-weight: 600; }
 section { padding: 60px 0; } section.alt { background: #fff; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+section.tw-only { display: none; } html[lang="zh-TW"] section.tw-only { display: block; }
 h2 { font-size: 30px; margin: 0 0 10px; } h2 + p.sub { color: var(--muted); margin: 0 0 28px; font-size: 17px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; }
 .fit-grid ul { margin: 8px 0 0; padding-left: 20px; }
@@ -570,6 +571,13 @@ sudo ./uninstall.sh --purge</pre></div>
     <div class="card"><h3><span class="ic">⧉</span><span data-t="sp5_h"></span></h3><p class="by"><a href="https://github.com/jasoncheng7115/jt-waf-mgr/releases/latest" target="_blank" rel="noopener" data-t="sp5_by"></a></p><ul class="src"><li data-t="sp5_1"></li><li data-t="sp5_2"></li><li data-t="sp5_3"></li></ul></div>
     <div class="card"><h3><span class="ic">⇲</span><span data-t="sp6_h"></span></h3><p class="by" data-t="sp6_by"></p><ul class="src"><li data-t="sp6_1"></li><li data-t="sp6_2"></li><li data-t="sp6_3"></li><li data-t="sp6_4"></li></ul></div>
   </div>
+</div></section>
+
+<!-- shown in Traditional Chinese only (the payment page is in Chinese); hidden by the style sheet until the page language is zh-TW -->
+<section id="sponsor" class="alt tw-only" lang="zh-TW"><div class="wrap">
+  <h2>贊助</h2><p class="sub">這個專案由 Jason Cheng 開發與維護。如果對你有幫助，歡迎贊助，讓專案能持續更新與修補安全問題。</p>
+  <div class="btns"><a class="btn primary" href="https://p.ecpay.com.tw/4CADF26" target="_blank" rel="noopener">贊助</a></div>
+  <ul class="src"><li>支援信用卡、Apple Pay、ATM 虛擬帳號 (新台幣，最低 100 元)</li><li>贊助是自願支持，不包含技術支援或其他服務</li></ul>
 </div></section>
 
 <dialog id="lb" aria-labelledby="lb-title">
