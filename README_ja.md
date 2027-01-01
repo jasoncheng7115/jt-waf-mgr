@@ -438,7 +438,7 @@ AI は誤ることがあります。自動適用は強化（許可 → ブロッ
 
 - **Wazuh**：[deploy/wazuh](deploy/wazuh/README.md) に jt-waf-mgr 自身の記録用のデコーダーとルールを同梱（監査記録と
   イベントを syslog で送信）。アクティブレスポンスから IP ブロック API を呼べます。
-- **jt-wazuh-mgr**（Wazuh を管理する Jason Tools の別プロジェクト）は専用の API トークンで WAF の変更と一時ブロックを
+- **jt-wazuh-mgr**（Wazuh を管理する Jason Cheng の別プロジェクト）は専用の API トークンで WAF の変更と一時ブロックを
   提案します。承認はできません。
 - **Graylog**：「設定 → ログ送信先」で GELF 形式を選び、UDP・TCP・TLS で GELF input へ。サイト、ルール、結果、送信元、
   国がそれぞれ独立したフィールドになります。Graylog コンテンツパックを同梱 ([`deploy/graylog/`](deploy/graylog/README.md)、

@@ -521,7 +521,7 @@ The AI may be wrong. Automatic application only ever tightens (allow → block);
 
 - **Wazuh**: a decoder and rules for jt-waf-mgr's own records are in [deploy/wazuh](deploy/wazuh/README.md) (send the
   audit trail and events by syslog); an active response can call the IP block API.
-- **jt-wazuh-mgr** (a separate Jason Tools project that manages Wazuh) proposes WAF changes and temporary blocks with
+- **jt-wazuh-mgr** (a separate Jason Cheng project that manages Wazuh) proposes WAF changes and temporary blocks with
   its own API token; it never approves.
 - **Graylog**: Settings → log destinations → format GELF over UDP, TCP or TLS to a GELF input; site, rule, outcome,
   source and country arrive as separate fields. A Graylog content pack is included ([`deploy/graylog/`](deploy/graylog/README.md),

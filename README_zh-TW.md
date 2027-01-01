@@ -406,7 +406,7 @@ AI 可能判斷錯誤。自動套用只會加強（允許 → 封鎖）；放寬
 
 - **Wazuh**：[deploy/wazuh](deploy/wazuh/README.md) 附有 jt-waf-mgr 自身記錄的 decoder 與規則（以 syslog 送出稽核記錄與
   事件）；主動回應可以呼叫 IP 封鎖 API。
-- **jt-wazuh-mgr**（Jason Tools 另一個管理 Wazuh 的專案）用自己的 API 權杖提出 WAF 變更與暫時封鎖，永遠不能核准。
+- **jt-wazuh-mgr**（Jason Cheng 另一個管理 Wazuh 的專案）用自己的 API 權杖提出 WAF 變更與暫時封鎖，永遠不能核准。
 - **Graylog**：「設定 → 外送記錄」選 GELF 格式，以 UDP、TCP 或 TLS 送到 GELF input；站台、規則、結果、來源、國家都是
   各自獨立的欄位。隨附 Graylog 內容套件 ([`deploy/graylog/`](deploy/graylog/README.md)，Graylog 6.3 以上)：三條串流、
   拆分規則編號與攻擊類型的管線、總覽/警示/稽核三個儀表板、五個事件定義 (不含通知)。
