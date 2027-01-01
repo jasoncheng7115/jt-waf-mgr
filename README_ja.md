@@ -16,7 +16,7 @@
 > 証拠の確認・サンドボックス試験・承認を経る変更フローでルールを調整し、オンプレミスの LLM にイベントを確認させ、重要な
 > 事柄を Teams、Telegram、Zulip、Slack、Discord、Nextcloud Talk、メール、署名付き webhook に通知します。
 >
-> Jason Tools Co., Ltd. · ライセンス：AGPL-3.0
+> Jason Cheng · ライセンス：AGPL-3.0
 
 ![概要](docs/shots/ja/overview.png)
 

@@ -16,7 +16,7 @@
 > an evidence-checked, sandbox-tested and approved change workflow, let a self-hosted LLM review the events, and get
 > notified on Teams, Telegram, Zulip, Slack, Discord, Nextcloud Talk, e-mail or a signed webhook.
 >
-> By Jason Tools Co., Ltd. · License: AGPL-3.0
+> By Jason Cheng · License: AGPL-3.0
 
 ![Overview](docs/shots/en/overview.png)
 

@@ -16,7 +16,7 @@
 > 的變更流程調整規則；由你自己的地端 LLM 檢視事件；重要事情發到 Teams、Telegram、Zulip、Slack、Discord、Nextcloud Talk、
 > Email 或簽章 webhook。
 >
-> Jason Tools Co., Ltd. · 授權：AGPL-3.0
+> Jason Cheng · 授權：AGPL-3.0
 
 ![總覽](docs/shots/zh-TW/overview.png)
 
@@ -468,7 +468,7 @@ jt-waf-mgr/
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E8%B4%8A%E5%8A%A9-e57000?style=for-the-badge)](https://p.ecpay.com.tw/4CADF26)
 
-- 支援信用卡、Apple Pay、ATM 虛擬帳號 (新台幣，最低 100 元)
+- 支援信用卡、Apple Pay、ATM 虛擬帳號 (新台幣)
 - 贊助是自願支持，不包含技術支援或其他服務
 
 ## 授權

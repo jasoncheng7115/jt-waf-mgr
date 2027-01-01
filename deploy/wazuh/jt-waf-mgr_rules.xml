@@ -1,6 +1,6 @@
 <!--
   jt-waf-mgr: web manager for nginx + ModSecurity v3 + OWASP CRS (draft rule pack)
-  Rule range 133560-133589. Copyright Jason Tools Co., Ltd. / AGPL-3.0-or-later
+  Rule range 133560-133589. Copyright Jason Cheng / AGPL-3.0-or-later
 
   Fields come from the JSON decoder: jt_waf_mgr.action, .result, .actor, .actor_type, .src_ip,
   .severity (crit for integrity alerts), .kind (anchors and monitor notices).

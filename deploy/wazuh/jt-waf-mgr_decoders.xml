@@ -1,6 +1,6 @@
 <!--
   jt-waf-mgr: decoders (draft for a Wazuh rule pack; range 133560-133589)
-  Copyright Jason Tools Co., Ltd. / AGPL-3.0-or-later
+  Copyright Jason Cheng / AGPL-3.0-or-later
 
   jt-waf-mgr sends every audit row and every chain anchor to syslog (facility local0 by default) as
   one JSON object under the program name jt-waf-mgr:
