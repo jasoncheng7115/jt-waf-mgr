@@ -9,6 +9,7 @@
 ![ModSecurity](https://img.shields.io/badge/libmodsecurity-v3-1f6feb)
 ![OWASP CRS](https://img.shields.io/badge/OWASP%20CRS-4.x-000000)
 ![OWASP](https://img.shields.io/badge/OWASP-Top%2010%3A2025-000000)
+[![贊助](https://img.shields.io/badge/%E8%B4%8A%E5%8A%A9-Sponsor-e57000)](https://p.ecpay.com.tw/4CADF26)
 
 **🌐 [專案介紹網站 →](https://jasoncheng7115.github.io/jt-waf-mgr/?lang=zh-TW)**
 

@@ -53,6 +53,13 @@ nav.links a:hover { color: var(--blue); background: #eef4fd; text-decoration: no
 .gh-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 10px; padding: 6px 10px; font-size: 13.5px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
 .gh-btn:hover { border-color: var(--blue); color: var(--blue); text-decoration: none; }
 .gh-btn svg { width: 16px; height: 16px; }
+a.gh-btn.tw-btn { display: none; } html[lang="zh-TW"] a.gh-btn.tw-btn { display: inline-flex; }  /* Traditional Chinese only */
+/* room for that button: tighter top bar in Traditional Chinese; the narrowest phones keep only the section at the end of the page */
+html[lang="zh-TW"] header.top .wrap { gap: 10px; }
+@media (max-width: 1140px) { html[lang="zh-TW"] nav.links a { padding: 5px 3px; } }
+@media (max-width: 430px) { html[lang="zh-TW"] header.top .gh-btn, html[lang="zh-TW"] header.top .lang-btn { padding: 6px 8px; } }
+@media (max-width: 374px) { html[lang="zh-TW"] header.top .wrap { gap: 6px; } html[lang="zh-TW"] header.top .gh-btn, html[lang="zh-TW"] header.top .lang-btn { padding: 6px; } }
+@media (max-width: 349px) { html[lang="zh-TW"] a.gh-btn.tw-btn { display: none; } }
 .home-top { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--blue); font-size: 13.5px; font-weight: 600; padding: 5px 10px; border: 1px solid #cfe0f7; background: #eef4fd; border-radius: 10px; white-space: nowrap; }
 .home-top:hover { text-decoration: none; border-color: var(--blue); }
 @media (max-width: 760px) { .gh-btn span { display: none; } }
@@ -270,6 +277,7 @@ p.disclaimer { margin: 16px 0 0; padding: 10px 14px; border-left: 3px solid #f59
     <a href="#install" data-t="nav_install"></a><a href="#specs" class="opt" data-t="nav_specs"></a><a href="how.html" id="how-link" data-t="nav_how"></a><a href="proxy.html" id="proxy-link" data-t="nav_proxy"></a>
   </nav>
   <a class="gh-btn" href="https://github.com/jasoncheng7115/jt-waf-mgr" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="gh-btn tw-btn" id="sponsor-top" lang="zh-TW" href="https://p.ecpay.com.tw/4CADF26" target="_blank" rel="noopener">贊助</a>
   <div class="lang">
     <button type="button" class="lang-btn" id="lang-btn" aria-haspopup="true" aria-expanded="false" aria-controls="lang-menu" aria-label="Language">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg>
